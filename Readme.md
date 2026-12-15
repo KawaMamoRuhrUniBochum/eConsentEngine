@@ -1,5 +1,4 @@
-[View Interactive Walkthrough](https://htmlpreview.github.io/?https://github.com/KawaMamoRuhrUniBochum/eConsentEngine/blob/main/consent_engine_walkthrough.html)
-# MII eConsent Engine
+[![Interactive Walkthrough](https://img.shields.io/badge/Interactive_Walkthrough-Open_Demo-blue?style=for-the-badge)](https://kawamamoruhrinibochum.github.io/eConsentEngine/consent_engine_walkthrough.html)# MII eConsent Engine
 
 **A Java library bridging gICS consent templates, tablet capture workflows, and validated HL7 FHIR R4 `Consent` resources for the German Medical Informatics Initiative (MII).**
 
