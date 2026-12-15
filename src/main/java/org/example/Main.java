@@ -4,6 +4,7 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.parser.IParser;
 import ca.uhn.fhir.validation.ValidationResult;
 import org.example.consent.loader.ConsentTemplateLoader;
+import org.example.consent.model.ConsentModule;
 import org.example.consent.model.ExchangeFormatDefinition;
 import org.example.consent.populator.*;
 import org.example.tools.FhirResourceLoader;
@@ -18,8 +19,11 @@ import org.hl7.fhir.r4.model.StructureDefinition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 public class Main {
 
@@ -61,6 +65,11 @@ public class Main {
             resourceLoader.loadCodeSystem(Constants.MII_POLICY_CODESYSTEM);
             resourceLoader.loadCodeSystem(Constants.MII_VERSION_CODESYSTEM);
             resourceLoader.loadValueSet(Constants.MII_POLICY_VALUESET);
+
+            resourceLoader.loadCodeSystemFromClasspath("CodeSystem-ConsentManagement-ResultType.json");
+            resourceLoader.loadCodeSystemFromClasspath("CodeSystem-ConsentManagement-TemplateType.json");
+            resourceLoader.loadValueSetFromClasspath("ValueSet-ConsentManagement-ResultType.json");
+            resourceLoader.loadValueSetFromClasspath("ValueSet-ConsentManagement-TemplateType.json");
 
             // Load consent template
             ConsentTemplateLoader templateLoader = new ConsentTemplateLoader();
@@ -133,7 +142,8 @@ public class Main {
             System.out.println("\n--- USER: Submitting Consent ---");
             logger.info("\n--- USER: Submitting Consent ---");
 
-            ConsentRequest request = createConsentRequest(templateKey, modules);
+            Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
+            ConsentRequest request = createConsentRequest(templateKey, modules, moduleByKey);
 
             long acceptedCount = request.getModuleDecisions().stream()
                     .filter(d -> "ACCEPTED".equals(d.getStatus()))
@@ -203,18 +213,18 @@ public class Main {
                 template.getTemplatesConsentTemplate().get(0).getVersion();
     }
 
-    private static ConsentRequest createConsentRequest(String templateKey, List<ModuleInfo> modules) {
+    private static ConsentRequest createConsentRequest(String templateKey, List<ModuleInfo> modules, Map<String, ConsentModule> moduleByKey) {
         ConsentRequest request = new ConsentRequest();
         request.setTemplateKey(templateKey);
         request.setPatientId("Patient/123456");
         request.setOrganizationId("Organization/hospital-123");
         request.setConsentDate(new Date());
         request.setSourceReference("QuestionnaireResponse/consent-form-2024-01-01");
-        request.setInstitutionName("Universitätsklinikum Hamburg");
+        request.setInstitutionName("Universitätsklinikum Bochum");
         request.setPatientName("Max Mustermann");
 
         for (ModuleInfo module : modules) {
-            if (ModuleTypeDetector.isIntroModule(module.getModuleKey())) {
+            if (ModuleTypeDetector.isIntroModule(moduleByKey.get(module.getModuleKey()))) {
                 continue;
             }
 
@@ -263,5 +273,17 @@ public class Main {
         logger.info("Consent Date: {}", request.getConsentDate());
         logger.info("Validation: {}", validationResult.isSuccessful() ? "PASSED ✓" : "FAILED ✗");
         logger.info("Messages: {}", validationResult.getMessages().size());
+    }
+
+    private static Map<String, ConsentModule> indexModulesByKey(ExchangeFormatDefinition template) {
+        if (template == null || template.getModulesConsentModule() == null) {
+            return Collections.emptyMap();
+        }
+        return template.getModulesConsentModule().stream()
+                .collect(Collectors.toMap(
+                        m -> m.getDomainName() + ";" + m.getName() + ";" + m.getVersion(),
+                        m -> m,
+                        (a, b) -> a
+                ));
     }
 }

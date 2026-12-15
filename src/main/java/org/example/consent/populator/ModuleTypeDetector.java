@@ -1,93 +1,30 @@
 package org.example.consent.populator;
 
+import org.example.consent.model.ConsentModule;
+
 /**
- * Centralized utility for detecting module types
- * Responsibility: Determine if a module is an intro module, decision module, etc.
+ * Centralized utility for detecting module types structurally.
  *
- * Single source of truth for module type detection - eliminates duplication
+ * Single source of truth: in MII/gICS exchange templates, informational/intro blocks
+ * (e.g., PATDAT_Intro, Geltungsdauer, Widerrufsrecht) carry no FHIR consent policies,
+ * whereas every yes/no decision module has one or more entries in
+ * {@code policiesAssignedConsentPolicy}.
  */
-public class ModuleTypeDetector {
+public final class ModuleTypeDetector {
 
-    private static final String[] INTRO_MODULE_PATTERNS = {
-            "Intro",
-            "Geltungsdauer",
-            "Widerrufsrecht",
-            "Rekontaktierung_Intro"
-    };
-
-    private static final String[] INTRO_MODULE_EXACT_NAMES = {
-            "PATDAT_Intro",
-            "KKDAT_Intro",
-            "BIOMAT_Intro"
-    };
-
-    /**
-     * Check if a module is an intro module (no decisions, just informational text)
-     *
-     * @param moduleKey The module key (domain;name;version format)
-     * @return true if the module is an intro module
-     */
-    public static boolean isIntroModule(String moduleKey) {
-        if (moduleKey == null) {
-            return false;
-        }
-
-        // Check exact matches
-        for (String exactName : INTRO_MODULE_EXACT_NAMES) {
-            if (moduleKey.contains(exactName)) {
-                return true;
-            }
-        }
-
-        // Check patterns
-        for (String pattern : INTRO_MODULE_PATTERNS) {
-            if (moduleKey.contains(pattern)) {
-                return true;
-            }
-        }
-
-        return false;
+    private ModuleTypeDetector() {
+        // Utility class
     }
 
     /**
-     * Check if a module is an intro module by name
-     *
-     * @param moduleName The module name
-     * @return true if the module is an intro module
+     * Returns {@code true} if the module is a read-only informational/intro block
+     * (i.e., has no assigned FHIR consent policies).
      */
-    public static boolean isIntroModuleByName(String moduleName) {
-        if (moduleName == null) {
-            return false;
+    public static boolean isIntroModule(ConsentModule module) {
+        if (module == null) {
+            return true;
         }
-
-        // Check exact matches
-        for (String exactName : INTRO_MODULE_EXACT_NAMES) {
-            if (moduleName.equals(exactName)) {
-                return true;
-            }
-        }
-
-        // Check patterns
-        for (String pattern : INTRO_MODULE_PATTERNS) {
-            if (moduleName.contains(pattern)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Get all intro module patterns for debugging/logging
-     */
-    public static String[] getIntroModulePatterns() {
-        return INTRO_MODULE_PATTERNS.clone();
-    }
-
-    /**
-     * Get all intro module exact names for debugging/logging
-     */
-    public static String[] getIntroModuleExactNames() {
-        return INTRO_MODULE_EXACT_NAMES.clone();
+        return module.getPoliciesAssignedConsentPolicy() == null
+                || module.getPoliciesAssignedConsentPolicy().isEmpty();
     }
 }

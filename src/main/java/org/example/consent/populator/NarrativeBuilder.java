@@ -6,6 +6,8 @@ import org.hl7.fhir.r4.model.Narrative;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.parser.Parser;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Entities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,9 +88,8 @@ public class NarrativeBuilder {
         try {
             narrative.setDivAsString(finalHtml);
         } catch (Exception e) {
-            logger.error("Failed to set narrative HTML, using fallback", e);
-            String fallbackHtml = buildFallbackHtml(consentTemplate, request, config, consentDate);
-            narrative.setDivAsString(fallbackHtml);
+            throw new IllegalStateException(
+                    "Narrative is not valid XHTML - refusing to create a consent without the full consent text", e);
         }
 
         return narrative;
@@ -157,7 +158,7 @@ public class NarrativeBuilder {
                         isAccepted, config, consentDate) : "";
 
         // If intro module, just add text
-        if (ModuleTypeDetector.isIntroModule(module.getName())) {
+        if (ModuleTypeDetector.isIntroModule(module)) {
             html.append(text);
             return html.toString();
         }
@@ -200,16 +201,15 @@ public class NarrativeBuilder {
                                        TemplateConfiguration config, Date consentDate) {
         if (text == null) return "";
 
-        String result = text;
+        String result = normalizeTemplateHtml(text);
 
         // 1. Institution name
         String institutionName = request.getInstitutionName() != null ?
                 StringEscapeUtils.escapeHtml4(request.getInstitutionName()) : DEFAULT_INSTITUTION_NAME;
         String escapedInstitution = Matcher.quoteReplacement(institutionName);
-        result = result.replaceAll("\\[der/dem Name der behandelnden Einrichtung\\]", escapedInstitution);
-        result = result.replaceAll("\\[Name der behandelnden Einrichtung\\]", escapedInstitution);
-        result = result.replaceAll("\\[der/dem Name der Einrichtung\\]", escapedInstitution);
-        result = result.replaceAll("\\[Name der Einrichtung\\]", escapedInstitution);
+        // covers "[Name der behandelnden Einrichtung]", "[der/dem Name der …]", "[in der/im Name der …]", "[Name der Einrichtung]"
+        result = result.replaceAll("\\[[^\\]\\[]*?Name der (?:behandelnden )?Einrichtung\\]", escapedInstitution);
+        result = result.replaceAll("\\[Universitätsklinikum\\]", escapedInstitution);
 
         // 2. Conditional placeholders
         result = replaceConditionalPlaceholders(result, isAccepted);
@@ -274,6 +274,9 @@ public class NarrativeBuilder {
         if (text == null) return "";
 
         String result = text;
+        // Template defect (e.g. module BIOMAT_Zusatzentnahme): "[Falls zutreffend: ..." without a closing "]".
+        // Drop only the marker and keep the sentence; the module's own accept/decline decides the label.
+        result = result.replaceAll("(?i)\\[\\s*falls zutreffend:\\s*(?![^\\]]*\\])", "");
 
         // Handle: [falls zutreffend: content]
         // For ACCEPTED: replace with content
@@ -332,108 +335,60 @@ public class NarrativeBuilder {
      * FIXED: Does NOT escape HTML tags - only ensures well-formed structure
      */
     private String cleanHtml(String html) {
-        if (html == null || html.isEmpty()) {
-            logger.warn("Empty HTML provided to cleanHtml");
-            return "<div xmlns=\"http://www.w3.org/1999/xhtml\"></div>";
+        if (html == null || html.isBlank()) {
+            throw new IllegalStateException("Narrative HTML is empty");
         }
+        Document doc = Jsoup.parseBodyFragment(html);
+        doc.outputSettings()
+                .syntax(Document.OutputSettings.Syntax.xml)        // <br> -> <br />
+                .escapeMode(Entities.EscapeMode.xhtml)             // &nbsp; -> numeric entity
+                .charset("UTF-8")
+                .prettyPrint(false);
 
-        try {
-            // Try to use JSoup for cleaning
-            Document doc = Jsoup.parse(html, "", Parser.xmlParser());
-            doc.outputSettings().syntax(Document.OutputSettings.Syntax.xml);
-
-            String result = doc.body().html();
-
-            // If JSoup returns empty, use the original
-            if (result == null || result.isEmpty()) {
-                logger.warn("JSoup returned empty, using original HTML");
-                return html;
-            }
-
-            // Ensure namespace
-            if (!result.startsWith("<div xmlns=\"http://www.w3.org/1999/xhtml\"")) {
-                result = "<div xmlns=\"http://www.w3.org/1999/xhtml\">" + result + "</div>";
-            }
-
-            return result;
-        } catch (Exception e) {
-            logger.warn("JSoup cleaning failed, using original HTML with basic fixes", e);
-
-            // Basic fixes - don't escape tags
-            String cleaned = html;
-            cleaned = cleaned.replaceAll("<br>", "<br/>");
-            cleaned = cleaned.replaceAll("<br\\s+/>", "<br/>");
-            cleaned = cleaned.replaceAll("<hr>", "<hr/>");
-            cleaned = cleaned.replaceAll("<hr\\s+/>", "<hr/>");
-            cleaned = cleaned.replaceAll("<img([^>]*?)>", "<img$1/>");
-            cleaned = cleaned.replaceAll("(?i)<b>", "<strong>");
-            cleaned = cleaned.replaceAll("(?i)</b>", "</strong>");
-            cleaned = cleaned.replaceAll("(?i)<i>", "<em>");
-            cleaned = cleaned.replaceAll("(?i)</i>", "</em>");
-
-            if (!cleaned.startsWith("<div xmlns=\"http://www.w3.org/1999/xhtml\"")) {
-                cleaned = "<div xmlns=\"http://www.w3.org/1999/xhtml\">" + cleaned + "</div>";
-            }
-
-            return cleaned;
+        String result = doc.body().html();
+        if (!result.startsWith("<div xmlns=\"http://www.w3.org/1999/xhtml\"")) {
+            result = "<div xmlns=\"http://www.w3.org/1999/xhtml\">" + result + "</div>";
         }
+        return result;
     }
 
-    /**
-     * Build fallback HTML
-     */
-    private String buildFallbackHtml(ConsentTemplate consentTemplate, ConsentRequest request,
-                                     TemplateConfiguration config, Date consentDate) {
-        Date effectiveDate = consentDate != null ? consentDate : new Date();
+    /** MII/gICS templates mark fill-in fields with a red highlight. Remove that markup
+     *  so that "[<span style=...>Name</span>]" becomes the plain text "[Name]". */
+    private String normalizeTemplateHtml(String html) {
+        if (html == null || html.isEmpty()) return "";
+        Document doc = Jsoup.parseBodyFragment(html);
+        doc.outputSettings().prettyPrint(false);
 
-        String patientName = request.getPatientName() != null ?
-                StringEscapeUtils.escapeHtml4(request.getPatientName()) : DEFAULT_PATIENT_NAME;
-        String institutionName = request.getInstitutionName() != null ?
-                StringEscapeUtils.escapeHtml4(request.getInstitutionName()) : DEFAULT_INSTITUTION_NAME;
-        String patientId = request.getPatientId() != null ?
-                StringEscapeUtils.escapeHtml4(request.getPatientId()) : "Unbekannt";
-
-        StringBuilder html = new StringBuilder();
-        html.append("<div xmlns=\"http://www.w3.org/1999/xhtml\">");
-        html.append("<h2>Einwilligungserklärung</h2>");
-        html.append("<p><strong>Patient:</strong> ").append(patientName).append("</p>");
-        html.append("<p><strong>Patienten-ID:</strong> ").append(patientId).append("</p>");
-        html.append("<p><strong>Einrichtung:</strong> ").append(institutionName).append("</p>");
-        html.append("<p><strong>Datum:</strong> ").append(DATE_FORMATTER.format(effectiveDate.toInstant())).append("</p>");
-        html.append("<p><strong>Template:</strong> ").append(StringEscapeUtils.escapeHtml4(consentTemplate.getName())).append("</p>");
-        html.append("<hr/>");
-
-        if (consentTemplate.getModulesAssignedConsentModule() != null) {
-            Map<String, ModuleDecision> decisionMap = buildDecisionMap(request);
-
-            List<ModuleAssignment> sortedModules = new ArrayList<>(consentTemplate.getModulesAssignedConsentModule());
-            sortedModules.sort(Comparator.comparingInt(ModuleAssignment::getOrderNumber));
-
-            for (ModuleAssignment assignment : sortedModules) {
-                ConsentModule module = moduleResolver.getModule(assignment.getModuleKey());
-                if (module != null && !ModuleTypeDetector.isIntroModule(module.getName())) {
-                    ModuleDecision decision = decisionMap.get(assignment.getModuleKey());
-                    boolean isAccepted = decision != null && "ACCEPTED".equals(decision.getStatus());
-                    String statusText = isAccepted ? "✓ EINWILLIGUNG ERTEILT" : "✗ EINWILLIGUNG VERWEIGERT";
-                    String statusColor = isAccepted ? "#4CAF50" : "#f44336";
-
-                    html.append("<div style=\"border-left: 4px solid ")
-                            .append(statusColor)
-                            .append("; padding-left: 10px; margin: 10px 0;\">");
-                    html.append("<div style=\"font-weight: bold; color: ")
-                            .append(statusColor)
-                            .append(";\">")
-                            .append(statusText)
-                            .append("</div>");
-                    html.append("<p><strong>Modul:</strong> ")
-                            .append(StringEscapeUtils.escapeHtml4(module.getLabel()))
-                            .append("</p>");
-                    html.append("</div>");
-                }
+        for (Element el : doc.select("[style*=\"rgb(240\"]")) {
+            if ("span".equals(el.tagName())) {
+                el.unwrap();              // drop the span, keep its text
+            } else {
+                el.removeAttr("style");   // e.g. <strong style="..."> keeps its bold
             }
         }
 
-        html.append("</div>");
-        return html.toString();
+        String out = doc.body().html();
+
+        // "</strong><strong>" splits left behind by the highlight -> merge again
+        String prev;
+        do {
+            prev = out;
+            out = out.replaceAll("</(strong|em|b|i|u)>(\\s*)<\\1>", "$2");
+        } while (!out.equals(prev));
+        return out;
+    }
+
+    public String renderFragment(String rawHtml,
+                                 ConsentTemplate consentTemplate,
+                                 ConsentRequest request,
+                                 TemplateConfiguration config) {
+        if (rawHtml == null || rawHtml.isBlank()) {
+            return "";
+        }
+        ConsentRequest effectiveRequest = request != null ? request : new ConsentRequest();
+        Date effectiveDate = effectiveRequest.getConsentDate() != null
+                ? effectiveRequest.getConsentDate()
+                : new Date();
+        return replacePlaceholders(rawHtml, consentTemplate, effectiveRequest, true, config, effectiveDate);
     }
 }

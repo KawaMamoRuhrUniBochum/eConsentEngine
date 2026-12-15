@@ -4,6 +4,7 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.parser.IParser;
 import ca.uhn.fhir.validation.ValidationResult;
 import org.example.consent.loader.ConsentTemplateLoader;
+import org.example.consent.model.ConsentModule;
 import org.example.consent.model.ExchangeFormatDefinition;
 import org.example.tools.FhirResourceLoader;
 import org.example.tools.JsonSerializationService;
@@ -22,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.*;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -143,17 +145,18 @@ class ConsentPopulatorTest {
     void shouldPopulateConsentWithMixedDecisions(ConsentTestData testData) throws Exception {
         ExchangeFormatDefinition template = templateLoader.loadFromClasspath(testData.templatePath);
         ConsentPopulator populator = new ConsentPopulator(template);
+        Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
 
         List<ModuleInfo> modules = populator.getModulesForTemplate(testData.templateKey);
         assertEquals(testData.expectedTotalModules, modules.size());
 
-        ConsentRequest request = createRequestWithMixedDecisions(testData.templateKey, modules);
+        ConsentRequest request = createRequestWithMixedDecisions(testData.templateKey, modules, moduleByKey);
         Consent consent = populator.populateConsent(request, miiSnapshot);
 
-        // Verify accepted modules map to PERMIT provisions
+        // Verify accepted modules map to PERMIT provisions using structural isIntroModule(ConsentModule)
         long expectedAccepted = request.getModuleDecisions().stream()
                 .filter(d -> "ACCEPTED".equals(d.getStatus()))
-                .filter(d -> !ModuleTypeDetector.isIntroModule(d.getModuleKey()))
+                .filter(d -> !ModuleTypeDetector.isIntroModule(moduleByKey.get(d.getModuleKey())))
                 .count();
         long permitCount = consent.getProvision().getProvision().stream()
                 .filter(p -> p.getType() == Consent.ConsentProvisionType.PERMIT)
@@ -161,10 +164,10 @@ class ConsentPopulatorTest {
         assertEquals(expectedAccepted, permitCount,
                 "Number of PERMIT provisions should match number of accepted decision modules");
 
-        // Verify declined modules map to DENY provisions
+        // Verify declined modules map to DENY provisions using structural isIntroModule(ConsentModule)
         long expectedDeclined = request.getModuleDecisions().stream()
                 .filter(d -> "DECLINED".equals(d.getStatus()))
-                .filter(d -> !ModuleTypeDetector.isIntroModule(d.getModuleKey()))
+                .filter(d -> !ModuleTypeDetector.isIntroModule(moduleByKey.get(d.getModuleKey())))
                 .count();
         long denyCount = consent.getProvision().getProvision().stream()
                 .filter(p -> p.getType() == Consent.ConsentProvisionType.DENY)
@@ -191,15 +194,16 @@ class ConsentPopulatorTest {
     void shouldPopulateConsentWithAllModulesAccepted(ConsentTestData testData) throws Exception {
         ExchangeFormatDefinition template = templateLoader.loadFromClasspath(testData.templatePath);
         ConsentPopulator populator = new ConsentPopulator(template);
+        Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
 
         List<ModuleInfo> modules = populator.getModulesForTemplate(testData.templateKey);
         assertEquals(testData.expectedTotalModules, modules.size());
 
-        ConsentRequest request = createRequestWithAllAccepted(testData.templateKey, modules);
+        ConsentRequest request = createRequestWithAllAccepted(testData.templateKey, modules, moduleByKey);
         Consent consent = populator.populateConsent(request, miiSnapshot);
 
         long decisionModuleCount = modules.stream()
-                .filter(m -> !ModuleTypeDetector.isIntroModule(m.getModuleKey()))
+                .filter(m -> !ModuleTypeDetector.isIntroModule(moduleByKey.get(m.getModuleKey())))
                 .count();
 
         long permitCount = consent.getProvision().getProvision().stream()
@@ -287,12 +291,13 @@ class ConsentPopulatorTest {
     void shouldHandleSpecialCharactersInPatientName() throws Exception {
         ExchangeFormatDefinition template = templateLoader.loadFromClasspath(TEMPLATE_1_7_2);
         ConsentPopulator populator = new ConsentPopulator(template);
+        Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
 
         List<ModuleInfo> modules = populator.getModulesForTemplate(
                 "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b");
 
         ConsentRequest request = createRequestWithMixedDecisions(
-                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules);
+                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules, moduleByKey);
         request.setPatientName("Max & Mustermann <test> \"quoted\" 'single'");
 
         Consent consent = populator.populateConsent(request, miiSnapshot);
@@ -313,12 +318,13 @@ class ConsentPopulatorTest {
     void shouldHandleSpecialCharactersInInstitutionName() throws Exception {
         ExchangeFormatDefinition template = templateLoader.loadFromClasspath(TEMPLATE_1_7_2);
         ConsentPopulator populator = new ConsentPopulator(template);
+        Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
 
         List<ModuleInfo> modules = populator.getModulesForTemplate(
                 "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b");
 
         ConsentRequest request = createRequestWithMixedDecisions(
-                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules);
+                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules, moduleByKey);
         request.setInstitutionName("Klinikum <Test> & Co. \"GmbH\"");
 
         Consent consent = populator.populateConsent(request, miiSnapshot);
@@ -343,6 +349,7 @@ class ConsentPopulatorTest {
     void shouldMaintainDateConsistency() throws Exception {
         ExchangeFormatDefinition template = templateLoader.loadFromClasspath(TEMPLATE_1_7_2);
         ConsentPopulator populator = new ConsentPopulator(template);
+        Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
 
         List<ModuleInfo> modules = populator.getModulesForTemplate(
                 "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b");
@@ -350,7 +357,7 @@ class ConsentPopulatorTest {
         Date specificDate = new Date(1700000000000L);
 
         ConsentRequest request = createRequestWithMixedDecisions(
-                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules);
+                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules, moduleByKey);
         request.setConsentDate(specificDate);
 
         Consent consent = populator.populateConsent(request, miiSnapshot);
@@ -379,40 +386,32 @@ class ConsentPopulatorTest {
     @Test
     @DisplayName("Should preserve decisions in fallback narrative when HTML fails")
     void shouldPreserveDecisionsInFallbackNarrative() throws Exception {
-        // Given
         ExchangeFormatDefinition template = templateLoader.loadFromClasspath(TEMPLATE_1_7_2);
         ConsentPopulator populator = new ConsentPopulator(template);
+        Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
 
         List<ModuleInfo> modules = populator.getModulesForTemplate(
                 "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b");
 
         ConsentRequest request = createRequestWithMixedDecisions(
-                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules);
+                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules, moduleByKey);
 
-        // When
         Consent consent = populator.populateConsent(request, miiSnapshot);
 
-        // Then
         assertNotNull(consent.getText());
         String divContent = consent.getText().getDivAsString();
         assertNotNull(divContent);
         assertFalse(divContent.isEmpty());
 
-        // FIXED: Check for the correct status texts used in the narrative
-        // The main narrative uses "ICH WILLIGE EIN" / "ICH WILLIGE NICHT EIN"
-        // The fallback narrative uses "EINWILLIGUNG ERTEILT" / "EINWILLIGUNG VERWEIGERT"
-        // Check for either pattern since we don't know which narrative is used
         boolean hasAccepted = divContent.contains("ICH WILLIGE EIN") ||
                 divContent.contains("EINWILLIGUNG ERTEILT");
         boolean hasDeclined = divContent.contains("ICH WILLIGE NICHT EIN") ||
                 divContent.contains("EINWILLIGUNG VERWEIGERT");
 
-        // At least one accepted and one declined should be present (mixed decisions)
         assertTrue(hasAccepted || hasDeclined,
                 "Narrative should contain at least one decision status. Found: " +
                         (divContent.length() > 100 ? divContent.substring(0, 100) + "..." : divContent));
 
-        // Validate
         FhirValidatorService validatorService = new FhirValidatorService(fhirContext, supportChain);
         ValidationResult result = validatorService.validate(consent);
         assertTrue(result.isSuccessful());
@@ -427,12 +426,13 @@ class ConsentPopulatorTest {
     void shouldHandleNullPolicyCode() throws Exception {
         ExchangeFormatDefinition template = templateLoader.loadFromClasspath(TEMPLATE_1_7_2);
         ConsentPopulator populator = new ConsentPopulator(template);
+        Map<String, ConsentModule> moduleByKey = indexModulesByKey(template);
 
         List<ModuleInfo> modules = populator.getModulesForTemplate(
                 "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b");
 
         ConsentRequest request = createRequestWithMixedDecisions(
-                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules);
+                "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b", modules, moduleByKey);
 
         Consent consent = populator.populateConsent(request, miiSnapshot);
 
@@ -454,7 +454,21 @@ class ConsentPopulatorTest {
     // Request Creation Methods
     // ==========================================
 
-    private ConsentRequest createRequestWithMixedDecisions(String templateKey, List<ModuleInfo> modules) {
+    private Map<String, ConsentModule> indexModulesByKey(ExchangeFormatDefinition template) {
+        if (template == null || template.getModulesConsentModule() == null) {
+            return Collections.emptyMap();
+        }
+        return template.getModulesConsentModule().stream()
+                .collect(Collectors.toMap(
+                        m -> m.getDomainName() + ";" + m.getName() + ";" + m.getVersion(),
+                        m -> m,
+                        (a, b) -> a
+                ));
+    }
+
+    private ConsentRequest createRequestWithMixedDecisions(String templateKey,
+                                                           List<ModuleInfo> modules,
+                                                           Map<String, ConsentModule> moduleByKey) {
         ConsentRequest request = new ConsentRequest();
         request.setTemplateKey(templateKey);
         request.setPatientId("Patient/123456");
@@ -466,7 +480,7 @@ class ConsentPopulatorTest {
         int acceptCount = templateKey.contains("1.7.b") ? 3 : 2;
 
         for (ModuleInfo module : modules) {
-            if (ModuleTypeDetector.isIntroModule(module.getModuleKey())) {
+            if (ModuleTypeDetector.isIntroModule(moduleByKey.get(module.getModuleKey()))) {
                 continue;
             }
 
@@ -487,7 +501,9 @@ class ConsentPopulatorTest {
         return request;
     }
 
-    private ConsentRequest createRequestWithAllAccepted(String templateKey, List<ModuleInfo> modules) {
+    private ConsentRequest createRequestWithAllAccepted(String templateKey,
+                                                        List<ModuleInfo> modules,
+                                                        Map<String, ConsentModule> moduleByKey) {
         ConsentRequest request = new ConsentRequest();
         request.setTemplateKey(templateKey);
         request.setPatientId("Patient/123456");
@@ -497,7 +513,7 @@ class ConsentPopulatorTest {
         request.setPatientName("Max Mustermann");
 
         for (ModuleInfo module : modules) {
-            if (ModuleTypeDetector.isIntroModule(module.getModuleKey())) {
+            if (ModuleTypeDetector.isIntroModule(moduleByKey.get(module.getModuleKey()))) {
                 continue;
             }
 
@@ -539,5 +555,25 @@ class ConsentPopulatorTest {
         public String toString() {
             return version;
         }
+    }
+
+    @Test
+    @DisplayName("Narrative contains the full template text, not the fallback")
+    void shouldBuildFullNarrativeFromRealTemplate() throws Exception {
+        String key = "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b";
+        ExchangeFormatDefinition template = templateLoader.loadFromClasspath(TEMPLATE_1_7_2);
+        ConsentPopulator populator = new ConsentPopulator(template);
+        ConsentRequest request = createRequestWithMixedDecisions(
+                key, populator.getModulesForTemplate(key), indexModulesByKey(template));
+
+        String div = populator.populateConsent(request, miiSnapshot).getText().getDivAsString();
+
+        assertTrue(div.contains("ICH WILLIGE EIN"), "main narrative expected");
+        assertFalse(div.contains("EINWILLIGUNG ERTEILT"), "fallback narrative must not be used");
+        assertTrue(div.contains("Universitätsklinikum Hamburg"), "institution name must be substituted");
+        assertFalse(div.contains("rgb(240"), "placeholder highlight must be removed");
+        int i = div.indexOf('[');
+        assertTrue(i < 0, "unresolved '[' near: " +
+                (i < 0 ? "" : div.substring(Math.max(0, i - 60), Math.min(div.length(), i + 80))));
     }
 }

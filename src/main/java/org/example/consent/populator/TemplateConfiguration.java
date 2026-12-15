@@ -21,6 +21,9 @@ public class TemplateConfiguration {
     public final String profileUrl;
     public final String consentCategory;
     public final String policyValueSet;
+    /** System/display of the MII category as pinned by the profile; null if the profile does not pin them. */
+    public final String miiCategorySystem;
+    public final String miiCategoryDisplay;
     public final ConsentTemplate consentTemplate;
 
     public TemplateConfiguration(
@@ -29,6 +32,7 @@ public class TemplateConfiguration {
             String validityPeriod,
             String scopeSystem, String scopeCode, String scopeDisplay,
             String profileUrl, String consentCategory, String policyValueSet,
+            String miiCategorySystem, String miiCategoryDisplay,
             ConsentTemplate consentTemplate) {
         this.loincCategoryCode = loincCategoryCode;
         this.loincCategorySystem = loincCategorySystem;
@@ -43,6 +47,8 @@ public class TemplateConfiguration {
         this.profileUrl = profileUrl;
         this.consentCategory = consentCategory;
         this.policyValueSet = policyValueSet;
+        this.miiCategorySystem = miiCategorySystem;
+        this.miiCategoryDisplay = miiCategoryDisplay;
         this.consentTemplate = consentTemplate;
     }
 }

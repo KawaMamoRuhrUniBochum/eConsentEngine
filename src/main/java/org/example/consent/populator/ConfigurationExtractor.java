@@ -118,6 +118,9 @@ public class ConfigurationExtractor {
     /**
      * Extract all configuration from template and profile
      */
+    /**
+     * Extract all configuration from template and profile
+     */
     public TemplateConfiguration extractConfiguration(ConsentTemplate consentTemplate, StructureDefinition miiProfile) {
         LoincCategory loinc = extractLoincCategory(miiProfile);
         PolicyRule policyRule = extractPolicyRule(consentTemplate);
@@ -132,7 +135,20 @@ public class ConfigurationExtractor {
             );
         }
 
+        // The profile is authoritative for the MII category: it pins system and/or code.
+        CategorySlice miiSlice = findMiiCategorySlice(miiProfile, loinc.system, loinc.code);
         String consentCategory = extractConsentCategory(consentTemplate);
+        if (miiSlice != null) {
+            logger.info("MII category pinned by profile {}: system={}, code={}",
+                    miiProfile.getVersion(), miiSlice.system, miiSlice.code);
+            if (miiSlice.code != null) {
+                if (consentCategory != null && !consentCategory.equals(miiSlice.code)) {
+                    logger.warn("Template category {} differs from the code pinned by the profile {}; using the profile value",
+                            consentCategory, miiSlice.code);
+                }
+                consentCategory = miiSlice.code;
+            }
+        }
         if (consentCategory == null || consentCategory.isEmpty()) {
             throw new IllegalStateException(
                     "Template missing fhirConsentCategory in externProperties"
@@ -152,6 +168,8 @@ public class ConfigurationExtractor {
                 validityPeriod,
                 scope.system, scope.code, scope.display,
                 profileUrl, consentCategory, policyValueSet,
+                miiSlice != null ? miiSlice.system : null,
+                miiSlice != null ? miiSlice.display : null,
                 consentTemplate
         );
     }
@@ -200,6 +218,83 @@ public class ConfigurationExtractor {
         if (consentTemplate.getExternProperties() != null) {
             Map<String, String> props = parseExternProperties(consentTemplate.getExternProperties());
             return props.get("fhirPolicyValueSet");
+        }
+        return null;
+    }
+
+    // ==========================================
+    // MII Category Extraction (profile-driven)
+    // ==========================================
+
+    /** A named Consent.category slice and the values the profile pins for it (fields may be null). */
+    private static class CategorySlice {
+        String system, code, display;
+    }
+
+    /**
+     * Reads every named Consent.category slice from the profile. Profile versions pin values in
+     * different places, so all of these are combined:
+     *  - pattern/fixed CodeableConcept on the slice            (2026: system+code; 2025: code only)
+     *  - pattern/fixed Coding on Consent.category.coding       (2025: system only)
+     *  - fixed/pattern values on coding.system / coding.code
+     * Slices are matched by element order and sliceName (element paths never contain the slice name).
+     */
+    private List<CategorySlice> extractCategorySlices(StructureDefinition profile) {
+        List<ElementDefinition> elements = new ArrayList<>();
+        if (profile.hasSnapshot() && !profile.getSnapshot().getElement().isEmpty()) {
+            elements.addAll(profile.getSnapshot().getElement());
+        } else if (profile.hasDifferential()) {
+            elements.addAll(profile.getDifferential().getElement());
+        }
+
+        List<CategorySlice> slices = new ArrayList<>();
+        CategorySlice current = null;
+        for (ElementDefinition e : elements) {
+            String path = e.getPath();
+            if (path == null) continue;
+            Type pinned = e.hasFixed() ? e.getFixed() : (e.hasPattern() ? e.getPattern() : null);
+
+            if (path.equals("Consent.category")) {
+                if (e.hasSliceName()) {                       // a named slice starts here
+                    current = new CategorySlice();
+                    slices.add(current);
+                    if (pinned instanceof CodeableConcept && ((CodeableConcept) pinned).hasCoding()) {
+                        applyCoding(current, ((CodeableConcept) pinned).getCodingFirstRep());
+                    }
+                } else {
+                    current = null;                           // the slicing definition itself
+                }
+            } else if (current != null && path.equals("Consent.category.coding")) {
+                if (pinned instanceof Coding) applyCoding(current, (Coding) pinned);
+            } else if (current != null && path.equals("Consent.category.coding.system")) {
+                String v = primitive(pinned);
+                if (v != null) current.system = v;
+            } else if (current != null && path.equals("Consent.category.coding.code")) {
+                String v = primitive(pinned);
+                if (v != null) current.code = v;
+            } else if (!path.startsWith("Consent.category")) {
+                current = null;                               // left the category block
+            }
+        }
+        return slices;
+    }
+
+    private static void applyCoding(CategorySlice s, Coding c) {
+        if (c.hasSystem())  s.system  = c.getSystem();
+        if (c.hasCode())    s.code    = c.getCode();
+        if (c.hasDisplay()) s.display = c.getDisplay();
+    }
+
+    private static String primitive(Type t) {
+        return t instanceof PrimitiveType ? ((PrimitiveType<?>) t).getValueAsString() : null;
+    }
+
+    /** The MII slice is the first pinned category slice that is not the LOINC one. */
+    private CategorySlice findMiiCategorySlice(StructureDefinition profile, String loincSystem, String loincCode) {
+        for (CategorySlice s : extractCategorySlices(profile)) {
+            boolean isLoinc = (s.system != null && s.system.equals(loincSystem))
+                    || (s.code   != null && s.code.equals(loincCode));
+            if (!isLoinc && (s.system != null || s.code != null)) return s;
         }
         return null;
     }

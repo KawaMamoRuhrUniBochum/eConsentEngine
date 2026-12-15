@@ -57,28 +57,26 @@ public class ProvisionBuilder {
             Map<String, ModuleDecision> decisionMap = buildDecisionMap(request);
 
             for (ModuleAssignment assignment : sortedModules) {
-                if (ModuleTypeDetector.isIntroModule(assignment.getModuleKey())) {
-                    continue;
-                }
 
                 ConsentModule module = moduleResolver.getModule(assignment.getModuleKey());
-                if (module != null) {
-                    ModuleDecision decision = decisionMap.get(assignment.getModuleKey());
-                    Consent.ProvisionComponent nestedProvision = buildNestedProvision(
-                            module, assignment, consentTemplate, decision, startDate, config);
+                if (ModuleTypeDetector.isIntroModule(module)) {
+                    continue;
+                }
+                ModuleDecision decision = decisionMap.get(assignment.getModuleKey());
+                Consent.ProvisionComponent nestedProvision = buildNestedProvision(
+                        module, assignment, consentTemplate, decision, startDate, config);
 
-                    // FIXED: Only add provision if it has codes
-                    if (nestedProvision != null && nestedProvision.getCode() != null && !nestedProvision.getCode().isEmpty()) {
-                        nestedProvisions.add(nestedProvision);
-                        String status = decision != null ? decision.getStatus() : "DECLINED";
-                        int codeCount = nestedProvision.getCode() != null ? nestedProvision.getCode().size() : 0;
-                        logger.debug("Added nested provision for module: {} (status: {}, codes: {})",
-                                module.getName(), status, codeCount);
-                    } else if (nestedProvision != null) {
-                        // Log warning but don't add empty provision
-                        logger.warn("Skipping empty nested provision for module: {} - no policy codes found",
-                                module.getName());
-                    }
+                // FIXED: Only add provision if it has codes
+                if (nestedProvision != null && nestedProvision.getCode() != null && !nestedProvision.getCode().isEmpty()) {
+                    nestedProvisions.add(nestedProvision);
+                    String status = decision != null ? decision.getStatus() : "DECLINED";
+                    int codeCount = nestedProvision.getCode() != null ? nestedProvision.getCode().size() : 0;
+                    logger.debug("Added nested provision for module: {} (status: {}, codes: {})",
+                            module.getName(), status, codeCount);
+                } else if (nestedProvision != null) {
+                    // Log warning but don't add empty provision
+                    logger.warn("Skipping empty nested provision for module: {} - no policy codes found",
+                            module.getName());
                 }
             }
 

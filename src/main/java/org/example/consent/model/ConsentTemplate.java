@@ -126,4 +126,23 @@ public class ConsentTemplate {
         }
         return null;
     }
+    public String getTfcuConsentOid() {
+        String oid = extractExternProperty(externProperties, "tfcuConsentOid=");
+        if (oid != null) {
+            return oid;
+        }
+        return extractExternProperty(domainExternProperties, "tfcuConsentOid=");
+    }
+
+    private String extractExternProperty(String properties, String prefix) {
+        if (properties == null) return null;
+        for (String prop : properties.split(";")) {
+            if (prop == null) continue;
+            String trimmed = prop.trim();
+            if (trimmed.startsWith(prefix)) {
+                return trimmed.substring(prefix.length()).trim();
+            }
+        }
+        return null;
+    }
 }

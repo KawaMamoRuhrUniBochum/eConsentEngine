@@ -1,6 +1,8 @@
 package org.example.consent.populator;
 
 import org.example.consent.config.FhirConsentConfig;
+import org.example.consent.form.FormDefinition;
+import org.example.consent.form.FormDefinitionBuilder;
 import org.example.consent.model.*;
 import org.hl7.fhir.r4.model.*;
 import org.slf4j.Logger;
@@ -102,8 +104,13 @@ public class ConsentPopulator {
         Consent consent = new Consent();
 
         // 1. Profile
-        consent.getMeta().addProfile(config.profileUrl);
-        logger.info("Set profile: {}", config.profileUrl);
+        String profileCanonical = miiProfile.hasUrl() ? miiProfile.getUrl() : config.profileUrl;
+        if (!profileCanonical.equals(config.profileUrl)) {
+            logger.warn("Template profile {} differs from the loaded profile {}; using the loaded profile",
+                    config.profileUrl, profileCanonical);
+        }
+        consent.getMeta().addProfile(profileCanonical);
+        logger.info("Set profile: {}", profileCanonical);
 
         // 2. Narrative
         Narrative narrative = narrativeBuilder.build(consentTemplate, request, config);
@@ -279,6 +286,10 @@ public class ConsentPopulator {
             }
         }
 
+        // The profile is authoritative: if it pins system/display, use that
+        if (config.miiCategorySystem != null)  miiCategorySystem  = config.miiCategorySystem;
+        if (config.miiCategoryDisplay != null) miiCategoryDisplay = config.miiCategoryDisplay;
+
         miiCategory.addCoding()
                 .setSystem(miiCategorySystem)
                 .setCode(config.consentCategory)
@@ -292,10 +303,20 @@ public class ConsentPopulator {
     private List<Consent.ConsentPolicyComponent> buildPolicies(ConsentTemplate consentTemplate, TemplateConfiguration config) {
         List<Consent.ConsentPolicyComponent> policies = new ArrayList<>();
 
-        Consent.ConsentPolicyComponent policy = new Consent.ConsentPolicyComponent();
-        policy.setUri(config.policyValueSet);
-        policies.add(policy);
-        logger.info("Added policy URI: {}", config.policyValueSet);
+        String policyUri = null;
+        String tfcuOid = consentTemplate.getTfcuConsentOid();
+        if (tfcuOid != null && !tfcuOid.isEmpty()) {
+            policyUri = tfcuOid.startsWith("urn:oid:") ? tfcuOid : "urn:oid:" + tfcuOid;
+        } else {
+            policyUri = config.policyValueSet;
+        }
+
+        if (policyUri != null && !policyUri.isEmpty()) {
+            Consent.ConsentPolicyComponent policy = new Consent.ConsentPolicyComponent();
+            policy.setUri(policyUri);
+            policies.add(policy);
+            logger.info("Added policy URI: {}", policyUri);
+        }
 
         return policies;
     }
@@ -495,5 +516,18 @@ public class ConsentPopulator {
                 );
             }
         }
+    }
+
+    public FormDefinition buildFormDefinition(String key, StructureDefinition miiSnapshot, ConsentRequest textContext) {
+        ConsentTemplate consentTemplate = getTemplateSafely(key);
+        TemplateConfiguration templateConfig = configExtractor.extractConfiguration(consentTemplate, miiSnapshot);
+        ConsentRequest effectiveContext = textContext != null ? textContext : new ConsentRequest();
+
+        FormDefinitionBuilder builder = new FormDefinitionBuilder(
+                moduleResolver,
+                raw -> narrativeBuilder.renderFragment(raw, consentTemplate, effectiveContext, templateConfig)
+        );
+        return builder.build(key);
+
     }
 }
