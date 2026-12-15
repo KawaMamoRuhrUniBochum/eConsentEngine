@@ -1,0 +1,40 @@
+### IntelliJ HTTP client. Start org.example.app.web.EConsentApplication first.
+### 1. List the form versions that were registered at start-up
+GET http://localhost:8080/form-versions
+
+> {% client.global.set("formVersionId", response.body[0].id); %}
+
+### 2. Staff start a session for a patient
+POST http://localhost:8080/sessions
+Content-Type: application/json
+
+{
+  "formVersionId": "{{formVersionId}}",
+  "patientRef": "Patient/123456",
+  "organizationRef": "Organization/hospital-123",
+  "patientName": "Max Mustermann",
+  "institutionName": "Universitaetsklinikum Testhausen"
+}
+
+> {% client.global.set("sessionId", response.body.sessionId); %}
+
+### 3. The tablet loads the form (blocks with type INFO or QUESTION)
+GET http://localhost:8080/sessions/{{sessionId}}/form
+
+### 4. The tablet submits. Replace the module keys with the QUESTION blocks from step 3.
+###    A submission with a missing answer returns 422 with the list of problems.
+POST http://localhost:8080/sessions/{{sessionId}}/submission
+Content-Type: application/json
+
+{
+  "idempotencyKey": "try-1",
+  "answers": { "MII;PATDAT_erheben_speichern_nutzen;1.6.d": "YES" },
+  "signature": { "signerName": "Max Mustermann", "format": "png", "imageBase64": "AQID" },
+  "signedAt": "2026-12-15T10:00:00Z"
+}
+
+### 5. Result and the FHIR Consent (use the consentId from step 4)
+GET http://localhost:8080/consents/{{consentId}}
+
+###
+GET http://localhost:8080/consents/{{consentId}}/fhir

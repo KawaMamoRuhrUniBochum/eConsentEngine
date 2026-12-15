@@ -1,0 +1,53 @@
+package org.example.app.web;
+
+import org.example.app.service.ConflictException;
+import org.example.app.service.NotFoundException;
+import org.example.app.service.SessionExpiredException;
+import org.example.consent.submission.SubmissionProblem;
+import org.example.consent.submission.SubmissionRejectedException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Turns service exceptions into RFC 9457 problem responses. */
+@RestControllerAdvice
+public class ApiExceptionHandler {
+
+    @ExceptionHandler(NotFoundException.class)
+    ProblemDetail notFound(NotFoundException e) { return problem(HttpStatus.NOT_FOUND, e.getMessage()); }
+
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail conflict(ConflictException e) { return problem(HttpStatus.CONFLICT, e.getMessage()); }
+
+    @ExceptionHandler(SessionExpiredException.class)
+    ProblemDetail expired(SessionExpiredException e) { return problem(HttpStatus.GONE, e.getMessage()); }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    ProblemDetail badRequest(IllegalArgumentException e) { return problem(HttpStatus.BAD_REQUEST, e.getMessage()); }
+
+    /** The submission is not acceptable. The tablet shows the problems and lets the patient correct them. */
+    @ExceptionHandler(SubmissionRejectedException.class)
+    ProblemDetail rejected(SubmissionRejectedException e) {
+        ProblemDetail p = problem(HttpStatus.UNPROCESSABLE_ENTITY, "The submission is not complete or not valid");
+        List<Map<String, String>> list = e.getProblems().stream().map(ApiExceptionHandler::describe).toList();
+        p.setProperty("problems", list);
+        return p;
+    }
+
+    private static Map<String, String> describe(SubmissionProblem p) {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("code", p.getCode().name());
+        m.put("moduleKey", p.getModuleKey());
+        m.put("message", p.getMessage());
+        return m;
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String detail) {
+        return ProblemDetail.forStatusAndDetail(status, detail);
+    }
+}

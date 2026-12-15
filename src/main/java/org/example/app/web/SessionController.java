@@ -1,0 +1,41 @@
+package org.example.app.web;
+
+import org.example.app.domain.ConsentSession;
+import org.example.app.service.SessionService;
+import org.example.consent.form.FormDefinition;
+import org.example.consent.submission.TabletSubmission;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+public class SessionController {
+
+    private final SessionService sessions;
+
+    public SessionController(SessionService sessions) { this.sessions = sessions; }
+
+    /** Staff start a session for a patient. The patient reference comes from staff, not from the tablet. */
+    @PostMapping("/sessions")
+    public ResponseEntity<Dtos.SessionDto> start(@RequestBody Dtos.StartSessionRequest body) {
+        ConsentSession s = sessions.start(body.formVersionId(), body.patientRef(), body.organizationRef(),
+                body.patientName(), body.institutionName());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(new Dtos.SessionDto(s.getId(), s.getFormVersionId(), s.getExpiresAt()));
+    }
+
+    @GetMapping("/sessions/{id}/form")
+    public Dtos.SessionFormDto form(@PathVariable("id") String id) {
+        FormDefinition f = sessions.getForm(id);
+        return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks());
+    }
+
+    /** 201 when stored, 200 when the same idempotency key was submitted before. */
+    @PostMapping("/sessions/{id}/submission")
+    public ResponseEntity<Dtos.SubmissionResultDto> submit(@PathVariable("id") String id,
+                                                           @RequestBody TabletSubmission body) {
+        SessionService.SubmissionOutcome o = sessions.submit(id, body);
+        var dto = new Dtos.SubmissionResultDto(o.consent().getId(), o.consent().getStatus(), o.replay());
+        return ResponseEntity.status(o.replay() ? HttpStatus.OK : HttpStatus.CREATED).body(dto);
+    }
+}

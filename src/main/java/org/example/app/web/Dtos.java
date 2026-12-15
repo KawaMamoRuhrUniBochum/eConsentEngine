@@ -1,0 +1,29 @@
+package org.example.app.web;
+
+import org.example.app.domain.ConsentStatus;
+import org.example.app.domain.FormVersionStatus;
+import org.example.consent.form.FormBlock;
+
+import java.time.Instant;
+import java.util.List;
+
+/** Request and response bodies of the REST API. */
+public final class Dtos {
+    private Dtos() { }
+
+    public record FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt) { }
+
+    public record StartSessionRequest(String formVersionId, String patientRef, String organizationRef,
+                               String patientName, String institutionName) { }
+
+    public record SessionDto(String sessionId, String formVersionId, Instant expiresAt) { }
+
+    /** What the tablet renders. The blocks come in display order. */
+    public record SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml,
+                          List<FormBlock> blocks) { }
+
+    public record SubmissionResultDto(String consentId, ConsentStatus status, boolean replay) { }
+
+    public record ConsentDto(String id, String sessionId, String formVersionId, ConsentStatus status,
+                      List<String> messages, String textHash, Instant signedAt, Instant createdAt) { }
+}

@@ -1,0 +1,9 @@
+server:
+  # No login yet: only reachable from this computer. Change only after authentication exists.
+  address: 127.0.0.1
+  port: 8080
+
+econsent:
+  session-ttl-minutes: 60
+  bootstrap:
+    enabled: true
