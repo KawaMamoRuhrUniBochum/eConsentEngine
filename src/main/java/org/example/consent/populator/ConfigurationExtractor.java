@@ -127,13 +127,16 @@ public class ConfigurationExtractor {
         String validityPeriod = extractValidityPeriod(consentTemplate);
         Scope scope = extractScope(consentTemplate);
 
-        String profileUrl = extractProfileUrl(consentTemplate);
-        if (profileUrl == null || profileUrl.isEmpty()) {
-            throw new IllegalStateException(
-                    "Template missing fhirForceProfileConsent in externProperties. " +
-                            "Please add fhirForceProfileConsent=... to the template's externProperties or domain's externProperties."
+        if (miiProfile == null || !miiProfile.hasUrl()
+                || miiProfile.getUrl().isBlank()) {
+            throw new IllegalArgumentException(
+                    "The supplied MII StructureDefinition must have a canonical URL."
             );
         }
+
+        String profileUrl = miiProfile.getUrl();
+
+        logger.info("Using Consent profile from MII StructureDefinition: {}", profileUrl);
 
         // The profile is authoritative for the MII category: it pins system and/or code.
         CategorySlice miiSlice = findMiiCategorySlice(miiProfile, loinc.system, loinc.code);
