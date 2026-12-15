@@ -1,0 +1,2038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MII eConsent Engine — Step-by-Step Walkthrough</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-2: #f0f2f5;
+    --ink: #16181d;
+    --ink-2: #4b5260;
+    --ink-3: #6c7382;
+    --line: #dcdfe6;
+    --line-2: #e9ecf1;
+
+    --profile: #1b65a6;
+    --profile-bg: #eef5fc;
+    --profile-bd: #b6d4f0;
+
+    --template: #7a4b00;
+    --template-bg: #fdf6e9;
+    --template-bd: #ecd29e;
+
+    --java: #4c3b99;
+    --java-bg: #f3f0fc;
+    --java-bd: #cfc4f2;
+
+    --result: #136c43;
+    --result-bg: #ecf8f2;
+    --result-bd: #adddc4;
+
+    --draft: #9a5b00;
+    --draft-bg: #fef7ec;
+    --draft-bd: #f0d399;
+
+    --planned: #4f5d75;
+    --planned-bg: #f1f3f7;
+    --planned-bd: #c8cfd9;
+
+    --err: #a61d24;
+    --err-bg: #fdf1f1;
+    --err-bd: #f0b6b8;
+
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
+  button, select, input { font: inherit; color: inherit; }
+  code, pre { font-family: var(--mono); }
+
+  .app { min-height: 100vh; display: flex; flex-direction: column; }
+
+  /* Top bar */
+  .top { background: var(--surface); border-bottom: 1px solid var(--line); padding: 14px 24px 12px; }
+  .top-in { max-width: 1560px; margin: 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  .eyebrow { margin: 0 0 2px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+  .top h1 { margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700; }
+  .lede { margin: 4px 0 0; color: var(--ink-2); max-width: 78ch; font-size: 14px; }
+
+  .legend-src { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding-top: 2px; }
+
+  /* Session controls */
+  .session { max-width: 1560px; margin: 12px auto 0; border-top: 1px solid var(--line-2); padding-top: 10px; }
+  .session summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); user-select: none; }
+  .session-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 14px; margin-top: 10px; align-items: end; }
+  .session-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  .session-grid select, .session-grid input[type="text"] {
+    padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13.5px; font-weight: 400; color: var(--ink);
+  }
+  .session-grid select:focus, .session-grid input:focus { outline: 2px solid var(--profile); outline-offset: 1px; border-color: var(--profile); }
+  .session-grid label.check { flex-direction: row; align-items: flex-start; gap: 8px; grid-column: 1 / -1; font-weight: 500; color: var(--ink); padding-top: 2px; }
+  .session-grid label.check input { margin-top: 3px; }
+  .session-grid label.check small { display: block; color: var(--ink-3); font-weight: 400; }
+
+  /* Main layout */
+  .shell { max-width: 1560px; width: 100%; margin: 0 auto; padding: 18px 24px 36px; display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 20px; flex: 1; }
+  @media (max-width: 980px) {
+    .shell { grid-template-columns: 1fr; padding: 14px; }
+  }
+
+  /* Step rail */
+  .rail { display: flex; flex-direction: column; gap: 14px; }
+  .rail-g { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .rail-gh { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); padding: 4px 8px 6px; }
+  .rail-b {
+    width: 100%; display: flex; align-items: baseline; gap: 9px; text-align: left;
+    background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 6px 8px;
+    cursor: pointer; font-size: 13.5px; line-height: 1.35; color: var(--ink);
+  }
+  .rail-b:hover { background: var(--surface-2); }
+  .rail-b.on { background: var(--ink); color: #fff; font-weight: 600; }
+  .rail-b.on .rail-n { background: rgba(255,255,255,.2); color: #fff; }
+  .rail-b.planned { color: var(--ink-2); }
+  .rail-b.planned .rail-n { border: 1px dashed var(--planned-bd); background: transparent; color: var(--planned); }
+  .rail-b.planned.on { background: var(--planned); color: #fff; }
+  .rail-n {
+    flex: 0 0 auto; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px;
+    background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .rail-t { flex: 1; }
+
+  @media (max-width: 980px) {
+    .rail { flex-direction: row; overflow-x: auto; gap: 8px; padding-bottom: 4px; }
+    .rail-g { display: flex; gap: 4px; align-items: center; flex: 0 0 auto; padding: 6px; }
+    .rail-gh { padding: 0 6px; white-space: nowrap; }
+    .rail-b { width: auto; white-space: nowrap; }
+  }
+
+  /* Step area */
+  .main { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  .stephead { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; }
+  .stephead-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .crumb { font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .step-title { margin: 0; font-size: 21px; line-height: 1.25; }
+  .step-explain { margin: 8px 0 0; color: var(--ink-2); max-width: 82ch; }
+
+  /* Chips */
+  .chip {
+    display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); white-space: nowrap;
+  }
+  .chip-profile { background: var(--profile-bg); border-color: var(--profile-bd); color: var(--profile); }
+  .chip-template { background: var(--template-bg); border-color: var(--template-bd); color: var(--template); }
+  .chip-java { background: var(--java-bg); border-color: var(--java-bd); color: var(--java); }
+  .chip-final { background: var(--result-bg); border-color: var(--result-bd); color: var(--result); }
+  .chip-draft { background: var(--draft-bg); border-color: var(--draft-bd); color: var(--draft); }
+  .chip-planned { background: var(--planned-bg); border-color: var(--planned-bd); color: var(--planned); }
+  .chip-default { background: var(--surface-2); border-color: var(--line); color: var(--ink-2); }
+  .chip-session { background: #eef6f7; border-color: #b7dce0; color: #195e66; }
+  .chip-error { background: var(--err-bg); border-color: var(--err-bd); color: var(--err); }
+  .chip-warning, .chip-warn { background: var(--draft-bg); border-color: var(--draft-bd); color: var(--draft); }
+
+  /* Three-column workspace */
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.15fr); gap: 16px; align-items: stretch; }
+  @media (max-width: 1280px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+  .box {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+  }
+  .box.profile { border-top: 3px solid var(--profile); }
+  .box.template { border-top: 3px solid var(--template); }
+  .box.logic { border-top: 3px solid var(--java); flex: 1; }
+  .box.result { border-top: 3px solid var(--result); flex: 1; }
+
+  .box-h {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 11px 14px 9px; border-bottom: 1px solid var(--line-2);
+  }
+  .box-h h2 { margin: 0; font-size: 14.5px; font-weight: 700; }
+  .box-h h2 small { font-weight: 500; color: var(--ink-3); font-size: 12.5px; }
+  .box-note { margin: 0; padding: 7px 14px; font-size: 12.5px; color: var(--ink-3); background: #fafbfc; border-bottom: 1px solid var(--line-2); }
+  .box-b { padding: 12px 14px; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .box-b.scroll { max-height: 760px; overflow: auto; }
+
+  .state { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); }
+  .state-neutral { background: var(--surface-2); color: var(--ink-2); }
+  .state-draft { background: var(--draft-bg); border-color: var(--draft-bd); color: var(--draft); }
+  .state-final { background: var(--result-bg); border-color: var(--result-bd); color: var(--result); }
+  .state-planned { background: var(--planned-bg); border-color: var(--planned-bd); color: var(--planned); }
+
+  /* Tabs inside Result */
+  .tabs { display: flex; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line-2); background: #fafbfc; }
+  .tabs button {
+    background: transparent; border: 1px solid transparent; border-bottom: none;
+    border-radius: 7px 7px 0 0; padding: 6px 11px; font-size: 13px; font-weight: 600;
+    color: var(--ink-2); cursor: pointer; margin-bottom: -1px;
+  }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button.on { background: var(--surface); color: var(--ink); border-color: var(--line-2); border-bottom-color: var(--surface); }
+
+  /* JSON viewer */
+  .jv {
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.5;
+    background: #fbfcfd; border: 1px solid var(--line-2); border-radius: 7px;
+    padding: 8px 0; overflow: auto; max-height: 330px;
+  }
+  .result .jv { max-height: 620px; flex: 1; }
+  .jv .ln { padding: 1px 12px 1px calc(12px + var(--d) * 14px); white-space: pre-wrap; word-break: break-word; border-left: 3px solid transparent; }
+  .jv .k { color: #2b3a55; font-weight: 600; }
+  .jv .pend { display: inline-block; background: var(--draft-bg); color: var(--draft); border: 1px dashed var(--draft-bd); border-radius: 4px; padding: 0 5px; font-style: italic; }
+
+  .jv.tone-profile .ln.hit { background: var(--profile-bg); border-left-color: var(--profile); }
+  .jv.tone-template .ln.hit { background: var(--template-bg); border-left-color: var(--template); }
+  .jv.tone-result .ln.add { background: var(--result-bg); border-left-color: var(--result); }
+
+  /* Middle column: Java classes & logic */
+  .cls-list { display: flex; flex-direction: column; gap: 8px; }
+  .cls { border: 1px solid var(--java-bd); background: var(--java-bg); border-radius: 8px; padding: 9px 11px; }
+  .cls.planned { border-style: dashed; border-color: var(--planned-bd); background: var(--planned-bg); }
+  .cls-name { font-family: var(--mono); font-weight: 700; font-size: 13.5px; color: var(--java); }
+  .cls.planned .cls-name { color: var(--planned); }
+  .cls-pkg { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+  .cls-role { margin: 4px 0 6px; font-size: 13.5px; color: var(--ink); }
+  .cls-methods { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+  .cls-methods li code { font-size: 11.5px; background: rgba(255,255,255,.8); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
+
+  .logic h3 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+  .logic h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .logic-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+  .code {
+    margin: 0; padding: 10px 12px; background: #1d2026; color: #eef1f6;
+    border-radius: 8px; font-size: 12px; line-height: 1.5; overflow-x: auto;
+  }
+
+  .callout { margin-top: 12px; padding: 9px 11px; border-radius: 7px; font-size: 13.5px; border-left: 3px solid var(--line); background: var(--surface-2); }
+  .callout.gap { background: var(--draft-bg); border-left-color: var(--draft); color: #5b3600; }
+  .callout.note { background: var(--profile-bg); border-left-color: var(--profile); color: #123e68; }
+
+  /* Configuration table (step 4) */
+  .cfg { display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+  .cfg-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 12px; padding: 9px 12px; border-bottom: 1px solid var(--line-2); align-items: baseline; }
+  .cfg-row:last-child { border-bottom: none; }
+  .cfg-f { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--ink); }
+  .cfg-v { font-family: var(--mono); font-size: 12.5px; word-break: break-word; }
+  .cfg-s { grid-column: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cfg-w { font-size: 12px; color: var(--ink-3); }
+
+  /* Narrative preview */
+  .narr { display: flex; flex-direction: column; gap: 8px; overflow: auto; max-height: 620px; padding-right: 4px; }
+  .narr .legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line-2); }
+  .narr mark { padding: 1px 5px; border-radius: 4px; }
+  .m-inst { background: #d9ecff; color: #0e3d6b; }
+  .m-kept { background: #dcf5e7; color: #0f4f31; }
+  .m-removed { background: #fde2e2; color: #7f161b; text-decoration: line-through; }
+  .narr h2 { font-size: 15px; margin: 4px 0 0; }
+  .narr h1 { font-size: 17px; margin: 2px 0 4px; }
+  .narr h3 { font-size: 14px; margin: 8px 0 2px; }
+  .narr p { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+  .st { align-self: flex-start; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 5px; }
+  .st-yes { background: var(--result-bg); color: var(--result); border: 1px solid var(--result-bd); }
+  .st-no { background: var(--err-bg); color: var(--err); border: 1px solid var(--err-bd); }
+  .st-wait { background: var(--draft-bg); color: var(--draft); border: 1px dashed var(--draft-bd); }
+  .narr-note { font-size: 12.5px; color: var(--ink-3); margin-top: 6px; }
+
+  /* Interactive tablet (step 11) */
+  .tablet { display: flex; flex-direction: column; gap: 10px; }
+  .tablet-bar { background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 7px; font-size: 13px; font-weight: 600; }
+  .q { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fcfcfd; }
+  .q-meta { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+  .q-text { margin: 4px 0 8px; font-size: 14px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button { background: var(--surface); border: none; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--ink-2); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on.yes { background: var(--result); color: #fff; }
+  .seg button.on.no { background: var(--err); color: #fff; }
+
+  /* Validation report (step 13) */
+  .val { display: flex; flex-direction: column; gap: 10px; }
+  .val-sum { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); }
+  .val-sum.ok { background: var(--result-bg); border-color: var(--result-bd); color: var(--result); }
+  .val-sum.warn { background: var(--draft-bg); border-color: var(--draft-bd); color: var(--draft); }
+  .val-sum.err { background: var(--err-bg); border-color: var(--err-bd); color: var(--err); }
+  .val-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .val-row { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  .val-row.error { border-left: 3px solid var(--err); }
+  .val-row.warning { border-left: 3px solid var(--draft); }
+  .val-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .val-h code { font-size: 12px; }
+  .val-row p { margin: 5px 0 4px; font-size: 13.5px; }
+  .val-id { font-size: 12px; color: var(--ink-3); font-family: var(--mono); }
+
+  /* Bottom pager */
+  .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
+  .pager button {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 16px; font-weight: 600; cursor: pointer;
+  }
+  .pager button:hover:not(:disabled) { background: var(--surface-2); }
+  .pager button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .pager button.primary:hover:not(:disabled) { opacity: .9; }
+  .pager button:disabled { opacity: .4; cursor: not-allowed; }
+  .pager-mid { font-size: 13px; color: var(--ink-3); font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+(() => {
+  const DEFAULT_MII_SYSTEM =
+    "https://www.medizininformatik-initiative.de/fhir/modul-consent/CodeSystem/mii-cs-consent-version-modules";
+  const TPL_KEY = "MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b";
+  const SAMPLE_DATE = "2026-12-13T21:57:16+01:00";
+  const SAMPLE_END = "2056-12-13T21:57:16+01:00";
+
+  const PROFILES = [
+    {
+      id: "1.0.8",
+      label: "Profile 2025 (v1.0.8)",
+      file: "Profile_MII_Consent_Einwilligung_2025.json",
+      url: "https://www.medizininformatik-initiative.de/fhir/modul-consent/StructureDefinition/mii-pr-consent-einwilligung",
+      version: "1.0.8",
+      date: "2023-07-06",
+      baseDefinition: "http://hl7.org/fhir/StructureDefinition/Consent",
+      diffCount: 38,
+      loincSystem: "http://loinc.org",
+      loincCode: "57016-8",
+      loincDisplay: "Privacy policy acknowledgment Document",
+      miiSystem: "urn:oid:2.16.840.1.113883.3.1937.777.24.2.179",
+      miiCode: "2.16.840.1.113883.3.1937.777.24.2.184",
+      miiDisplay: "MII Broad Consent",
+      miiWhere: "differential.element[miiCoding].fixedUri",
+      scope: { system: "http://terminology.hl7.org/CodeSystem/consentscope", code: "research", display: "Research" },
+      policyRule: { system: "http://terminology.hl7.org/CodeSystem/v3-ActCode", code: "OPTIN", display: "Opt-in" },
+      policyUri: "urn:oid:2.16.840.1.113883.3.1937.777.24.2.2079",
+      policyValueSet: "urn:oid:2.16.840.1.113883.3.1937.777.24.5.3",
+      validity: "P30Y"
+    },
+    {
+      id: "2026",
+      label: "Profile 2026 (v2026.0.0)",
+      file: "MII_PR_Consent_Einwilligung.json",
+      url: "https://www.medizininformatik-initiative.de/fhir/modul-consent/StructureDefinition/mii-pr-consent-einwilligung",
+      version: "2026.0.0",
+      date: "2026-04-29",
+      baseDefinition: "http://fhir.de/ConsentManagement/StructureDefinition/Consent",
+      diffCount: 31,
+      loincSystem: "http://loinc.org",
+      loincCode: "57016-8",
+      loincDisplay: "Privacy policy acknowledgment Document",
+      miiSystem: DEFAULT_MII_SYSTEM,
+      miiCode: "2.16.840.1.113883.3.1937.777.24.2.184",
+      miiDisplay: "MII Broad Consent",
+      miiWhere: "differential.element[mii].patternCodeableConcept",
+      scope: { system: "http://terminology.hl7.org/CodeSystem/consentscope", code: "research", display: "Research" },
+      policyRule: { system: "http://terminology.hl7.org/CodeSystem/v3-ActCode", code: "OPTIN", display: "Opt-in" },
+      policyUri: "urn:oid:2.16.840.1.113883.3.1937.777.24.2.2079",
+      policyValueSet: "urn:oid:2.16.840.1.113883.3.1937.777.24.5.3",
+      validity: "P30Y"
+    },
+    {
+      id: "1.1.0",
+      label: "Profile 1.1.0 (2026-08)",
+      file: "MII_PR_Consent_Einwilligung_1.1.0.json",
+      url: "https://www.medizininformatik-initiative.de/fhir/modul-consent/StructureDefinition/mii-pr-consent-einwilligung",
+      version: "1.1.0",
+      date: "2026-08-19",
+      baseDefinition: "http://fhir.de/ConsentManagement/StructureDefinition/Consent",
+      diffCount: 31,
+      loincSystem: "http://loinc.org",
+      loincCode: "57016-8",
+      loincDisplay: "Privacy policy acknowledgment Document",
+      miiSystem: DEFAULT_MII_SYSTEM,
+      miiCode: "2.16.840.1.113883.3.1937.777.24.2.184",
+      miiDisplay: "MII Broad Consent",
+      miiWhere: "differential.element[mii].patternCodeableConcept",
+      scope: { system: "http://terminology.hl7.org/CodeSystem/consentscope", code: "research", display: "Research" },
+      policyRule: { system: "http://terminology.hl7.org/CodeSystem/v3-ActCode", code: "OPTIN", display: "Opt-in" },
+      policyUri: "urn:oid:2.16.840.1.113883.3.1937.777.24.2.2079",
+      policyValueSet: "urn:oid:2.16.840.1.113883.3.1937.777.24.5.3",
+      validity: "P30Y"
+    },
+    {
+      id: "2027-sim",
+      label: "Simulated 2027 (custom category system)",
+      file: "FutureProfileVersionTest (in-memory)",
+      url: "https://www.medizininformatik-initiative.de/fhir/modul-consent/StructureDefinition/mii-pr-consent-einwilligung",
+      version: "2027.0.0",
+      date: "2027-01-01",
+      baseDefinition: "http://fhir.de/ConsentManagement/StructureDefinition/Consent",
+      diffCount: 31,
+      loincSystem: "http://loinc.org",
+      loincCode: "57016-8",
+      loincDisplay: "Privacy policy acknowledgment Document",
+      miiSystem: "https://example.org/fhir/CodeSystem/mii-cs-consent-2027-category",
+      miiCode: "2.16.840.1.113883.3.1937.777.24.2.184",
+      miiDisplay: "MII Broad Consent",
+      miiWhere: "differential.element[mii].patternCodeableConcept",
+      scope: { system: "http://terminology.hl7.org/CodeSystem/consentscope", code: "research", display: "Research" },
+      policyRule: { system: "http://terminology.hl7.org/CodeSystem/v3-ActCode", code: "OPTIN", display: "Opt-in" },
+      policyUri: "urn:oid:2.16.840.1.113883.3.1937.777.24.2.2079",
+      policyValueSet: "urn:oid:2.16.840.1.113883.3.1937.777.24.5.3",
+      validity: "P30Y"
+    }
+  ];
+
+  // Real data condensed from 2025-01-21 MII BC 1.7.2 mit Erweiterungsmodul PROM.json
+  const TEMPLATE_DATA = {
+    versionLabel: "BC 1.7.2 + PROM",
+    file: "2025-01-21 MII BC 1.7.2 mit Erweiterungsmodul PROM.json",
+    counts: { policies: 37, modules: 18, templates: 1 },
+    domain: {
+      name: "MII",
+      label: "Medizininformatik Initiative",
+      externProperties: {
+        fhirPolicyValueSet: "urn:oid:2.16.840.1.113883.3.1937.777.24.5.3",
+        fhirConsentCategory: "2.16.840.1.113883.3.1937.777.24.2.184"
+      }
+    },
+    policies: [
+      { key: "MII;IDAT_erheben;1.1", name: "IDAT_erheben", code: "2.16.840.1.113883.3.1937.777.24.5.3.2", label: "IDAT_erheben" },
+      { key: "MII;IDAT_speichern_verarbeiten;1.1", name: "IDAT_speichern_verarbeiten", code: "2.16.840.1.113883.3.1937.777.24.5.3.3", label: "IDAT_speichern_verarbeiten" },
+      { key: "MII;MDAT_erheben;1.1", name: "MDAT_erheben", code: "2.16.840.1.113883.3.1937.777.24.5.3.6", label: "MDAT_erheben", exp: "VALIDITY_PERIOD=P5Y" },
+      { key: "MII;MDAT_speichern_verarbeiten;1.1", name: "MDAT_speichern_verarbeiten", code: "2.16.840.1.113883.3.1937.777.24.5.3.7", label: "MDAT_speichern_verarbeiten" },
+      { key: "MII;MDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.1", name: "MDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU", code: "2.16.840.1.113883.3.1937.777.24.5.3.8", label: "MDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU" },
+      { key: "MII;MDAT_retro_speichern_verarbeiten;1.1", name: "MDAT_retro_speichern_verarbeiten", code: "2.16.840.1.113883.3.1937.777.24.5.3.45", label: "MDAT retrospektiv speichern, verarbeiten" },
+      { key: "MII;MDAT_retro_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.1", name: "MDAT_retro_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU", code: "2.16.840.1.113883.3.1937.777.24.5.3.46", label: "MDAT retrospektiv wissenschaftlich nutzen EU DSGVO NIVEAU" },
+      { key: "MII;BIOMAT_erheben;1.1", name: "BIOMAT_erheben", code: "2.16.840.1.113883.3.1937.777.24.5.3.19", label: "BIOMAT_erheben" },
+      { key: "MII;BIOMAT_lagern_verarbeiten;1.1", name: "BIOMAT_lagern_verarbeiten", code: "2.16.840.1.113883.3.1937.777.24.5.3.20", label: "BIOMAT_lagern_verarbeiten" },
+      { key: "MII;BIOMAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.1", name: "BIOMAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU", code: "2.16.840.1.113883.3.1937.777.24.5.3.22", label: "BIOMAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU" },
+      { key: "MII;Rekontaktierung_Zusatzbefund;1.1", name: "Rekontaktierung_Zusatzbefund", code: "2.16.840.1.113883.3.1937.777.24.5.3.31", label: "Rekontaktierung_Zusatzbefund" },
+      { key: "MII;PROMDAT_erheben;1.0", name: "PROMDAT_erheben", code: "2.16.840.1.113883.3.1937.777.24.5.3.64", label: "PROMDAT_erheben" },
+      { key: "MII;PROMDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.0", name: "PROMDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU", code: "2.16.840.1.113883.3.1937.777.24.5.3.65", label: "PROMDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU" }
+    ],
+    modules: [
+      {
+        key: "MII;PATDAT_Intro;1.9",
+        name: "PATDAT_Intro",
+        orderNumber: 0,
+        mandatory: true,
+        title: "1. Erhebung, Verarbeitung und wissenschaftliche Nutzung meiner Patientendaten, wie in der Patienteninformation beschrieben; dies umfasst",
+        text: "1.1 die Verarbeitung und Nutzung meiner Patientendaten für die medizinische Forschung ausschließlich wie in der Patienteninformation beschrieben und mit getrennter Verwaltung des Namens und anderer direkt identifizierender Daten (Codierung). [falls zutreffend: Dies umfasst auch die Weitergabe für Forschungsprojekte im Ausland, wenn in diesen ein angemessenes Datenschutzniveau herrscht.]",
+        policies: []
+      },
+      {
+        key: "MII;PATDAT_erheben_speichern_nutzen;1.9",
+        name: "PATDAT_erheben_speichern_nutzen",
+        orderNumber: 1,
+        mandatory: true,
+        title: "",
+        text: "Ich willige ein in die Erhebung, Verarbeitung, Speicherung und wissenschaftliche Nutzung meiner Patientendaten wie in Punkt 1.1 der Patienteninformation und Punkt 1 der Einwilligungserklärung beschrieben.",
+        policies: [
+          "MII;IDAT_erheben;1.1",
+          "MII;IDAT_speichern_verarbeiten;1.1",
+          "MII;MDAT_erheben;1.1",
+          "MII;MDAT_speichern_verarbeiten;1.1",
+          "MII;MDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.1"
+        ]
+      },
+      {
+        key: "MII;PATDAT_retrospektiv_speichern_nutzen;1.9",
+        name: "PATDAT_retrospektiv_speichern_nutzen",
+        orderNumber: 2,
+        mandatory: false,
+        title: "",
+        text: "1.2 Ich willige ein in die Verarbeitung und wissenschaftliche Nutzung meiner Patientendaten, die im Rahmen früherer Behandlungen erhoben wurden, wie in Punkt 1.2 der Patienteninformation beschrieben.",
+        policies: [
+          "MII;MDAT_retro_speichern_verarbeiten;1.1",
+          "MII;MDAT_retro_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.1"
+        ]
+      },
+      {
+        key: "MII;BIOMAT_erheben_lagern_nutzen;1.9",
+        name: "BIOMAT_erheben_lagern_nutzen",
+        orderNumber: 9,
+        mandatory: false,
+        title: "3. Gewinnung, Lagerung und wissenschaftliche Nutzung meiner Biomaterialien",
+        text: "3.1 Ich willige ein in die Gewinnung, Lagerung und wissenschaftliche Nutzung meiner Biomaterialien (Gewebe und Körperflüssigkeiten) wie in Punkt 3 der Patienteninformation beschrieben. Das Eigentum an den Biomaterialien übertrage ich an [der/dem Träger der Biobank(en) bzw. Archive].",
+        policies: [
+          "MII;BIOMAT_erheben;1.1",
+          "MII;BIOMAT_lagern_verarbeiten;1.1",
+          "MII;BIOMAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.1"
+        ]
+      },
+      {
+        key: "MII;Rekontaktierung_Zusatzbefund;1.9",
+        name: "Rekontaktierung_Zusatzbefund",
+        orderNumber: 14,
+        mandatory: false,
+        title: "4. Möglichkeit einer erneuten Kontaktaufnahme",
+        text: "4.2 Ich willige ein, dass ich von [der/dem Name der behandelnden Einrichtung] erneut kontaktiert werde, um über medizinische Zusatzbefunde informiert zu werden.",
+        policies: ["MII;Rekontaktierung_Zusatzbefund;1.1"]
+      },
+      {
+        key: "MII;PROMDAT_erheben_speichern_nutzen;1.0",
+        name: "PROMDAT_erheben_speichern_nutzen",
+        orderNumber: 15,
+        mandatory: false,
+        title: "Z.3 Zusätzliche Patientenbefragung (PROMs)",
+        text: "Ich willige ein in die Erhebung, Speicherung und wissenschaftliche Nutzung von Angaben zu meinem Gesundheitszustand und meiner Lebensqualität (Patient-Reported Outcome Measures).",
+        policies: [
+          "MII;PROMDAT_erheben;1.0",
+          "MII;PROMDAT_wissenschaftlich_nutzen_EU_DSGVO_NIVEAU;1.0"
+        ]
+      },
+      {
+        key: "MII;Geltungsdauer;1.9",
+        name: "Geltungsdauer",
+        orderNumber: 16,
+        mandatory: true,
+        title: "Geltungsdauer meiner Einwilligung",
+        text: "Meine Einwilligung in die Erhebung von Patientendaten und zur Gewinnung von Biomaterialien gilt – wenn ich sie nicht vorher widerrufe – für einen Zeitraum von fünf Jahren ab meiner Einwilligungserklärung. Sollte ich nach Ablauf von fünf Jahren wieder in [der/dem Name der behandelnden Einrichtung] vorstellig werden, kann ich meine Einwilligung erneut erteilen. Die Nutzung der bis dahin erhobenen Daten und gewonnenen Biomaterialien bleibt über diesen Zeitraum hinaus zulässig (30 Jahre).",
+        policies: []
+      }
+    ],
+    template: {
+      key: TPL_KEY,
+      name: "Patienteneinwilligung MII mit Erweiterungsmodul PROM",
+      version: "1.7.b",
+      title: "Einwilligungserklärung - Patientin/Patient",
+      header: "Einwilligung in die Nutzung von Patientendaten, Krankenkassendaten und Biomaterialien (Gewebe und Körperflüssigkeiten) für medizinische Forschungszwecke in [der/dem Name der behandelnden Einrichtung]",
+      expirationProperties: "VALIDITY_PERIOD=P30Y",
+      externProperties: {
+        fhirForceProfileConsent: "https://www.medizininformatik-initiative.de/fhir/modul-consent/StructureDefinition/mii-pr-consent-einwilligung",
+        fhirConsentCategory: "2.16.840.1.113883.3.1937.777.24.2.184",
+        fhirPolicyValueSet: "urn:oid:2.16.840.1.113883.3.1937.777.24.5.3"
+      }
+    }
+  };
+
+  const POLICY_BY_KEY = Object.fromEntries(TEMPLATE_DATA.policies.map(p => [p.key, p]));
+  const MODULES_SORTED = [...TEMPLATE_DATA.modules].sort((a, b) => a.orderNumber - b.orderNumber);
+  const isIntro = m => !m.policies || m.policies.length === 0;
+  const QUESTIONS = MODULES_SORTED.filter(m => !isIntro(m));
+
+  function getProfile(id) {
+    return PROFILES.find(p => p.id === id) || PROFILES[1];
+  }
+
+  /* ---------- Line-level JSON renderer with path tracking ---------- */
+  function flattenJson(value, path = "", depth = 0, out = [], keyPrefix = "", suffix = "") {
+    const isObj = value !== null && typeof value === "object";
+    if (!isObj) {
+      out.push({ path, depth, text: `${keyPrefix}${JSON.stringify(value)}${suffix}` });
+      return out;
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 0) {
+        out.push({ path, depth, text: `${keyPrefix}[]${suffix}` });
+        return out;
+      }
+      out.push({ path, depth, text: `${keyPrefix}[` });
+      value.forEach((item, idx) => {
+        const seg = item && typeof item === "object" && item._k ? `[${item._k}]` : `[${idx}]`;
+        flattenJson(item, `${path}${seg}`, depth + 1, out, "", idx < value.length - 1 ? "," : "");
+      });
+      out.push({ path, depth, text: `]${suffix}` });
+      return out;
+    }
+    const entries = Object.entries(value).filter(([k]) => k !== "_k");
+    if (entries.length === 0) {
+      out.push({ path, depth, text: `${keyPrefix}{}${suffix}` });
+      return out;
+    }
+    out.push({ path, depth, text: `${keyPrefix}{` });
+    entries.forEach(([k, v], idx) => {
+      const childPath = path ? `${path}.${k}` : k;
+      flattenJson(v, childPath, depth + 1, out, `${JSON.stringify(k)}: `, idx < entries.length - 1 ? "," : "");
+    });
+    out.push({ path, depth, text: `}${suffix}` });
+    return out;
+  }
+
+  function normLine(line) {
+    return `${line.path}|${line.text.replace(/,$/, "")}`;
+  }
+
+  /* ---------- Simplified input views for the left column ---------- */
+  function buildProfileView(profileId) {
+    const p = getProfile(profileId);
+    const diff = [
+      {
+        _k: "loinc",
+        id: "Consent.category:loinc",
+        path: "Consent.category",
+        sliceName: "loinc",
+        patternCodeableConcept: {
+          coding: [{ system: p.loincSystem, code: p.loincCode, display: p.loincDisplay }]
+        }
+      }
+    ];
+    if (p.id === "1.0.8") {
+      diff.push(
+        { _k: "mii", id: "Consent.category:mii", path: "Consent.category", sliceName: "mii" },
+        { _k: "miiCoding", id: "Consent.category:mii.coding", path: "Consent.category.coding", fixedUri: p.miiSystem }
+      );
+    } else {
+      diff.push({
+        _k: "mii",
+        id: "Consent.category:mii",
+        path: "Consent.category",
+        sliceName: "mii",
+        patternCodeableConcept: { coding: [{ system: p.miiSystem, code: p.miiCode }] }
+      });
+    }
+    diff.push(
+      { _k: "periodEnd", id: "Consent.provision.period.end", path: "Consent.provision.period.end", min: 1 },
+      { _k: "periodEnd2", id: "Consent.provision.provision.period.end", path: "Consent.provision.provision.period.end", min: 1 }
+    );
+    return {
+      resourceType: "StructureDefinition",
+      file: p.file,
+      url: p.url,
+      version: p.version,
+      date: p.date,
+      baseDefinition: p.baseDefinition,
+      differential: {
+        totalElementsInFile: p.diffCount,
+        element: diff
+      }
+    };
+  }
+
+  function buildTemplateView() {
+    const t = TEMPLATE_DATA;
+    return {
+      file: t.file,
+      supportedVersion: "2024.3.0",
+      domain: t.domain,
+      policiesConsentPolicy: t.policies.map(p => {
+        const row = { _k: p.name, key: p.key, fhirPolicyCode: p.code, label: p.label };
+        if (p.exp) row.expirationProperties = p.exp;
+        return row;
+      }),
+      modulesConsentModule: MODULES_SORTED.map(m => ({
+        _k: m.name,
+        key: m.key,
+        title: m.title,
+        text: m.text,
+        policiesAssignedConsentPolicy: m.policies
+      })),
+      templatesConsentTemplate: [
+        {
+          _k: "tpl",
+          key: t.template.key,
+          title: t.template.title,
+          header: t.template.header,
+          expirationProperties: t.template.expirationProperties,
+          externProperties: t.template.externProperties,
+          modulesAssignedConsentModule: MODULES_SORTED.map(m => ({
+            _k: m.name,
+            orderNumber: m.orderNumber,
+            mandatory: m.mandatory,
+            moduleKey: m.key
+          }))
+        }
+      ]
+    };
+  }
+
+  /* ---------- Engine simulation: mirrors ConfigurationExtractor, NarrativeBuilder, ConsentPopulator ---------- */
+  function extractConfig(profileId) {
+    const p = getProfile(profileId);
+    const tpl = TEMPLATE_DATA.template;
+    return {
+      cfg: p,
+      rows: [
+        { field: "profileUrl", value: tpl.externProperties.fhirForceProfileConsent, source: "template", where: "externProperties.fhirForceProfileConsent" },
+        { field: "loincCategory", value: `${p.loincSystem} # ${p.loincCode}`, source: "profile", where: 'differential slice "loinc"' },
+        { field: "miiCategoryCode", value: p.miiCode, source: "profile", where: 'differential slice "mii" (overrides template if different)' },
+        { field: "miiCategorySystem", value: p.miiSystem, source: "profile", where: p.miiWhere },
+        { field: "policyValueSet", value: tpl.externProperties.fhirPolicyValueSet, source: "template", where: "externProperties.fhirPolicyValueSet" },
+        { field: "policyUri", value: p.policyUri, source: "template", where: "falls back to policyValueSet when tfcuConsentOid is absent" },
+        { field: "validityPeriod", value: p.validity, source: "template", where: "expirationProperties (VALIDITY_PERIOD)" },
+        { field: "scope", value: `${p.scope.system} # ${p.scope.code}`, source: "default", where: "hard-coded default when template sets none" },
+        { field: "policyRule", value: `${p.policyRule.system} # ${p.policyRule.code}`, source: "default", where: "hard-coded default when template sets none" }
+      ]
+    };
+  }
+
+  const BRACKET_RE = /\[[^\]\[]*\]/g;
+  function renderSegments(text, institution) {
+    const out = [];
+    let last = 0;
+    let m;
+    BRACKET_RE.lastIndex = 0;
+    while ((m = BRACKET_RE.exec(text)) !== null) {
+      if (m.index > last) out.push({ t: "text", v: text.slice(last, m.index) });
+      const inner = m[0].slice(1, -1);
+      if (/Name der (?:behandelnden )?Einrichtung\s*$/.test(inner) || inner.trim() === "Universitätsklinikum") {
+        out.push({ t: "inst", v: institution, was: m[0] });
+      } else if (/^\s*falls zutreffend\s*:/i.test(inner)) {
+        out.push({ t: "kept", v: inner.replace(/^\s*falls zutreffend\s*:\s*/i, "").trim(), was: m[0] });
+      } else {
+        out.push({ t: "removed", v: m[0] });
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push({ t: "text", v: text.slice(last) });
+    return out;
+  }
+
+  function buildNarrative(ctx, final) {
+    const inst = ctx.institution || "Ihre behandelnde Einrichtung";
+    const blocks = [];
+    blocks.push({ k: "h2", segs: renderSegments(TEMPLATE_DATA.template.header, inst) });
+    blocks.push({ k: "h1", segs: [{ t: "text", v: TEMPLATE_DATA.template.title }] });
+    MODULES_SORTED.forEach(m => {
+      if (m.title) blocks.push({ k: "h3", segs: renderSegments(m.title, inst) });
+      blocks.push({ k: "p", segs: renderSegments(m.text, inst) });
+      if (!isIntro(m)) {
+        blocks.push({ k: "status", status: final ? (ctx.decisions[m.key] || "DECLINED") : "PENDING", name: m.name });
+      }
+    });
+    const removed = [];
+    blocks.forEach(b => b.segs && b.segs.forEach(s => { if (s.t === "removed") removed.push(s.v); }));
+    return { blocks, removed };
+  }
+
+  function buildFormDefinitionPreview(ctx) {
+    const inst = ctx.institution || "Ihre behandelnde Einrichtung";
+    const headerHtml = buildNarrative(ctx, false).blocks[0].segs.map(s => s.v).join("");
+    return {
+      templateKey: TPL_KEY,
+      headerHtml,
+      titleHtml: TEMPLATE_DATA.template.title,
+      blocks: MODULES_SORTED.map(mod => {
+        const info = isIntro(mod);
+        return {
+          orderNumber: mod.orderNumber,
+          type: info ? "INFO" : "QUESTION",
+          moduleKey: mod.key,
+          moduleName: mod.name,
+          titleHtml: mod.title ? renderSegments(mod.title, inst).map(s => s.v).join("") : "",
+          textHtml: renderSegments(mod.text, inst).map(s => s.v).join(""),
+          mandatory: !info && mod.mandatory
+        };
+      })
+    };
+  }
+
+  function buildTabletSubmissionPreview(ctx) {
+    const answers = {};
+    QUESTIONS.forEach(mod => {
+      const d = ctx.decisions[mod.key];
+      if (d === "ACCEPTED") answers[mod.key] = "YES";
+      else if (d === "DECLINED") answers[mod.key] = "NO";
+    });
+    return {
+      idempotencyKey: "sub-2026-12-13-0042",
+      answers,
+      signature: {
+        signerName: "Max Mustermann",
+        format: "image/png",
+        imageBase64: "iVBORw0KGgoAAAANSUhEUgAA..."
+      },
+      signedAt: SAMPLE_DATE
+    };
+  }
+
+  function buildSessionContextPreview(ctx) {
+    return {
+      patientId: ctx.patientRef,
+      patientName: "Max Mustermann",
+      organizationId: ctx.orgRef,
+      organizationName: ctx.institution,
+      institutionName: ctx.institution,
+      sourceReference: "QuestionnaireResponse/" + TEMPLATE_DATA.template.name.replace(/\s+/g, "-")
+    };
+  }
+
+  function evaluateSubmissionProblems(ctx) {
+    const probs = [];
+    QUESTIONS.forEach(mod => {
+      const ans = ctx.decisions[mod.key];
+      if (!ans) {
+        probs.push({ code: "MISSING_ANSWER", moduleKey: mod.key, message: "No answer for " + mod.name });
+      } else if (mod.mandatory && ans === "DECLINED") {
+        probs.push({ code: "MANDATORY_DECLINED", moduleKey: mod.key, message: mod.name + " is mandatory and was declined" });
+      }
+    });
+    return probs;
+  }
+
+  // stage: 1=envelope, 2=+categories, 3=+narrative, 4=+provisions (open), 5=+answers (final)
+  function buildConsentAtStage(ctx, stage) {
+    const { cfg } = extractConfig(ctx.profileVersion);
+    const miiSystem = ctx.oldBug ? DEFAULT_MII_SYSTEM : (cfg.miiSystem || DEFAULT_MII_SYSTEM);
+    const hasAnswers = stage >= 5;
+
+    const c = { resourceType: "Consent" };
+    c.meta = { profile: [cfg.profileUrl] };
+
+    if (stage >= 3) {
+      const narr = buildNarrative(ctx, hasAnswers);
+      const count = narr.blocks.filter(b => b.k === "status" || b.k === "p").length;
+      c.text = {
+        status: "generated",
+        div: `<div xmlns="http://www.w3.org/1999/xhtml">… ${count} blocks of text, see the tab "Text for the patient" …</div>`
+      };
+    }
+
+    c.status = "active";
+    c.scope = { coding: [{ system: cfg.scope.system, code: cfg.scope.code, display: cfg.scope.display }] };
+
+    if (stage >= 2) {
+      c.category = [
+        { coding: [{ system: cfg.loincSystem, code: cfg.loincCode, display: cfg.loincDisplay }] },
+        { coding: [{ system: miiSystem, code: cfg.miiCode, display: cfg.miiDisplay }] }
+      ];
+    }
+
+    c.patient = { reference: ctx.patientRef };
+    c.dateTime = hasAnswers ? SAMPLE_DATE : "⟨set when the patient signs⟩";
+    c.organization = [{ reference: ctx.orgRef }];
+    c.sourceReference = { reference: "QuestionnaireResponse/" + TEMPLATE_DATA.template.name.replace(/\s+/g, "-") };
+    c.policy = [{ uri: cfg.policyUri }];
+    c.policyRule = { coding: [{ system: cfg.policyRule.system, code: cfg.policyRule.code, display: cfg.policyRule.display }] };
+
+    if (stage >= 4) {
+      const nested = QUESTIONS.map(m => {
+        const d = ctx.decisions[m.key] || "DECLINED";
+        return {
+          _k: m.name,
+          type: hasAnswers ? (d === "ACCEPTED" ? "permit" : "deny") : "⟨permit or deny, from the answer⟩",
+          period: hasAnswers
+            ? { start: SAMPLE_DATE, end: SAMPLE_END }
+            : { start: "⟨signing date⟩", end: `⟨signing date + ${cfg.validity}⟩` },
+          code: m.policies.map(pk => {
+            const p = POLICY_BY_KEY[pk];
+            return { _k: p.name, coding: [{ system: cfg.policyValueSet, code: p.code, display: p.label }] };
+          })
+        };
+      });
+      c.provision = {
+        type: "deny",
+        period: hasAnswers
+          ? { start: SAMPLE_DATE, end: SAMPLE_END }
+          : { start: "⟨signing date⟩", end: `⟨signing date + ${cfg.validity}⟩` },
+        provision: nested
+      };
+    }
+    return c;
+  }
+
+  function buildConsentRequest(ctx) {
+    return {
+      templateKey: TPL_KEY,
+      patientId: ctx.patientRef,
+      organizationId: ctx.orgRef,
+      institutionName: ctx.institution,
+      patientName: "Max Mustermann",
+      consentDate: SAMPLE_DATE,
+      signature: {
+        signerName: "Max Mustermann",
+        format: "image/png",
+        signedDate: SAMPLE_DATE,
+        imageData: "⟨decoded byte[]⟩"
+      },
+      moduleDecisions: QUESTIONS.map(m => {
+        const st = ctx.decisions[m.key] || "DECLINED";
+        return {
+          moduleKey: m.key,
+          moduleName: m.name,
+          status: st,
+          provisionType: st === "ACCEPTED" ? "permit" : "deny"
+        };
+      })
+    };
+  }
+
+  function validateSimulated(ctx) {
+    const { cfg } = extractConfig(ctx.profileVersion);
+    const consent = buildConsentAtStage(ctx, 5);
+    const rows = [];
+    const actualSystem = consent.category[1].coding[0].system;
+    if (cfg.miiSystem && actualSystem !== cfg.miiSystem) {
+      rows.push({
+        sev: "error",
+        path: "Consent.category[1].coding[0].system",
+        msg: `Value is '${actualSystem}' but must be '${cfg.miiSystem}'`,
+        id: "_DT_Fixed_Wrong",
+        note: "The profile pins this system, the engine used a hard-coded default."
+      });
+    }
+    if (ctx.profileVersion === "1.1.0") {
+      ["Consent.category[0]", "Consent.category[1]"].forEach(p => {
+        rows.push({
+          sev: "error",
+          path: p,
+          msg: "Slicing cannot be evaluated: could not match discriminator (1) for slice $this in profile Consent.category:templateType",
+          id: "SLICING_CANNOT_BE_EVALUATED",
+          known: true,
+          note: "Known limitation of profile 1.1.0 with this validator. The tests ignore exactly this message."
+        });
+      });
+    }
+    rows.push(
+      {
+        sev: "warning",
+        path: "Consent.category[0]",
+        msg: "CodeSystem is unknown and can't be validated: http://loinc.org for 'http://loinc.org#57016-8'",
+        id: "Terminology_PassThrough_TX_Message"
+      },
+      {
+        sev: "warning",
+        path: "Consent.category[1]",
+        msg: "None of the codes is in the value set 'Consent Category Codes' (http://hl7.org/fhir/ValueSet/consent-category|4.0.1); a code should come from it unless there is no suitable code",
+        id: "Terminology_TX_NoValid_2_CC"
+      },
+      {
+        sev: "warning",
+        path: "Consent.policyRule",
+        msg: "None of the codes is in the value set 'Consent PolicyRule Codes' (http://hl7.org/fhir/ValueSet/consent-policy|4.0.1) (Codes = v3-ActCode#OPTIN)",
+        id: "Terminology_TX_NoValid_2_CC"
+      }
+    );
+    const errors = rows.filter(r => r.sev === "error");
+    const blocking = errors.filter(r => !r.known);
+    return { rows, errors: errors.length, blocking: blocking.length, warnings: rows.length - errors.length };
+  }
+
+  function defaultDecisions() {
+    const d = {};
+    QUESTIONS.forEach(m => {
+      d[m.key] = m.name === "Rekontaktierung_Zusatzbefund" ? "DECLINED" : "ACCEPTED";
+    });
+    return d;
+  }
+
+  /* ---------- Step definitions (15 steps in 5 groups) ---------- */
+  const TPL = "templatesConsentTemplate[tpl]";
+  const ALL_POL_ASSIGN = QUESTIONS.map(m => `modulesConsentModule[${m.name}].policiesAssignedConsentPolicy`);
+  const ALL_MOD_TEXTS = MODULES_SORTED.flatMap(m => [`modulesConsentModule[${m.name}].text`, `modulesConsentModule[${m.name}].title`]);
+
+  const GROUPS = [
+    { id: "prepare", label: "Prepare" },
+    { id: "session", label: "Start a session" },
+    { id: "draft", label: "Build the draft" },
+    { id: "decide", label: "Patient decides" },
+    { id: "finish", label: "Check and finish" }
+  ];
+
+  const STEPS = [
+    {
+      id: 1, group: "prepare",
+      title: "Load the template",
+      kind: "implemented", phase: "Before the patient",
+      result: "object",
+      explain: "gICS exports a consent as one JSON file: the domain, the policies (single permissions), the modules (the questions shown to the patient) and the template that puts the modules in order. The engine reads that file into plain Java objects.",
+      hlProfile: () => [],
+      hlTemplate: ["supportedVersion", "domain", "policiesConsentPolicy", "modulesConsentModule", "templatesConsentTemplate"],
+      classes: [
+        { name: "ConsentTemplateLoader", pkg: "org.example.consent.loader", role: "Reads the file and turns the JSON into Java objects.", methods: ["loadFromFile(String | File)", "loadFromClasspath(String)", "parseAndProcess(String)"] },
+        { name: "ExchangeFormatDefinition", pkg: "org.example.consent.model", role: "The parsed file. Holds ConsentPolicy, ConsentModule and ConsentTemplate objects.", methods: ["getDomain()", "getPoliciesConsentPolicy()", "getModulesConsentModule()", "getTemplatesConsentTemplate()"] }
+      ],
+      logic: [
+        "Read the whole file into a string.",
+        "Let Jackson map it onto ExchangeFormatDefinition. Unknown fields are ignored, so new gICS fields do not break loading.",
+        "Copy the domain-level externProperties onto every template, so a template can fall back to them later.",
+        "Log how many templates, modules and policies were found."
+      ],
+      code:
+`private ExchangeFormatDefinition parseAndProcess(String json) throws IOException {
+    ExchangeFormatDefinition template =
+        objectMapper.readValue(json, ExchangeFormatDefinition.class);   // Jackson
+
+    // domain-level properties apply to every template
+    String domainProps = template.getDomain().getExternProperties();
+    for (ConsentTemplate t : template.getTemplatesConsentTemplate()) {
+        t.setDomainExternProperties(domainProps);
+    }
+    return template;
+}`,
+      notes: [
+        { t: "note", v: "The engine does not check the file against a schema. It only checks later that the parts it needs exist." }
+      ]
+    },
+    {
+      id: 2, group: "prepare",
+      title: "Index policies, modules and templates",
+      kind: "implemented", phase: "Before the patient",
+      result: "object",
+      explain: "Modules refer to policies by a key, and templates refer to modules by a key. The engine builds three lookup tables so it can follow those references quickly. Every key has the form domain;name;version.",
+      hlProfile: () => [],
+      hlTemplate: [`${TPL}.modulesAssignedConsentModule`, ...ALL_POL_ASSIGN],
+      classes: [
+        { name: "ConsentPopulator", pkg: "org.example.consent.populator", role: "The main class. Its constructor checks the template and builds the lookup tables.", methods: ["ConsentPopulator(ExchangeFormatDefinition)", "validateInputs()", "buildMaps()", "buildCompositeKey(...)"] },
+        { name: "ModuleResolver", pkg: "org.example.consent.populator", role: "Gives the other classes read access to the three tables.", methods: ["getPolicy(key)", "getModule(key)", "getTemplate(key)"] }
+      ],
+      logic: [
+        "Check that the template has a domain and at least one consent template.",
+        "Put every policy, module and template into a table under its key \"domain;name;version\".",
+        "Refuse an empty domain, name or version, so a key such as \"null;null;null\" can never exist.",
+        "Create the helper classes that will need the tables: ConfigurationExtractor, NarrativeBuilder, ProvisionBuilder, PeriodCalculator."
+      ],
+      code:
+`for (ConsentModule module : template.getModulesConsentModule()) {
+    String key = buildCompositeKey(module.getDomainName(), module.getName(),
+                                   module.getVersion(), "module");
+    moduleMap.put(key, module);          // "MII;PATDAT_erheben_speichern_nutzen;1.9"
+}
+// the same for policyMap and templateMap
+
+private String buildCompositeKey(String domain, String name, String version, String type) {
+    // empty part -> IllegalArgumentException
+    return domain.trim() + ";" + name.trim() + ";" + version.trim();
+}`,
+      notes: []
+    },
+    {
+      id: 3, group: "prepare",
+      title: "Load the profile and build its snapshot",
+      kind: "implemented", phase: "Before the patient",
+      result: "object",
+      explain: "The profile is the rulebook for a valid Consent. The file only lists what differs from its base profile (the \"differential\"). A snapshot is the complete list with everything inherited. The validator and the engine both need the snapshot.",
+      hlProfile: () => ["url", "version", "date", "baseDefinition"],
+      hlTemplate: [],
+      classes: [
+        { name: "FhirResourceLoader", pkg: "org.example.tools", role: "Reads the profile, code systems and value sets and registers them.", methods: ["loadStructureDefinitionFromClasspath(String)", "loadCodeSystemFromClasspath(String)", "getPrePopulatedSupport()"] },
+        { name: "ValidationSupportFactory", pkg: "org.example.validation", role: "Creates the chain of knowledge sources: your profiles first, then terminology, then the FHIR base.", methods: ["createSupportChain()", "createSnapshotSupport()"] },
+        { name: "SnapshotGeneratorService", pkg: "org.example.validation", role: "Asks HAPI to expand the differential into a full snapshot.", methods: ["generateSnapshot(StructureDefinition, String baseDefinition)"] }
+      ],
+      logic: [
+        "Load the profile file into a StructureDefinition.",
+        "Look at its baseDefinition. If it is the plain HL7 Consent, nothing else is needed.",
+        "If it is the German ConsentManagement profile (profiles 1.0.9 and later), load that one first and build its snapshot.",
+        "Build the snapshot of the MII profile on top of its base and register it, so the validator can find it by its URL."
+      ],
+      code:
+`StructureDefinition miiProfile = resourceLoader.loadStructureDefinitionFromClasspath(file);
+
+if (!FHIR_BASE_CONSENT.equals(miiProfile.getBaseDefinition())) {
+    StructureDefinition germanBase = resourceLoader.loadStructureDefinitionFromClasspath(GERMAN_PROFILE);
+    resourceLoader.getPrePopulatedSupport().addStructureDefinition(
+        snapshotService.generateSnapshot(germanBase, FHIR_BASE_CONSENT));
+}
+StructureDefinition miiSnapshot =
+    snapshotService.generateSnapshot(miiProfile, miiProfile.getBaseDefinition());
+resourceLoader.getPrePopulatedSupport().addStructureDefinition(miiSnapshot);`,
+      notes: [
+        { t: "gap", v: "This block is repeated in Main and in the tests. Moving it into one reusable class (a ProfileSnapshotService) would make a new profile version a matter of loading one more file." }
+      ]
+    },
+    {
+      id: 4, group: "prepare",
+      title: "Read the configuration",
+      kind: "implemented", phase: "Before the patient",
+      result: "config",
+      explain: "Now the engine combines both inputs. Some values must come from the profile because the profile pins them (the category codes). Others come from the template (profile URL, validity, policy value set). A few are defaults. This is the step that makes the engine work with different profile versions.",
+      hlProfile: () => ["differential.element[loinc]", "differential.element[mii]", "differential.element[miiCoding]"],
+      hlTemplate: [
+        `${TPL}.externProperties.fhirForceProfileConsent`,
+        `${TPL}.externProperties.fhirConsentCategory`,
+        `${TPL}.externProperties.fhirPolicyValueSet`,
+        `${TPL}.expirationProperties`
+      ],
+      classes: [
+        { name: "ConfigurationExtractor", pkg: "org.example.consent.populator", role: "Reads the profile and the template and produces one configuration object.", methods: ["extractConfiguration(ConsentTemplate, StructureDefinition)", "extractLoincCategory(profile)", "findMiiCategorySlice(profile, ...)", "extractValidityPeriod(template)"] },
+        { name: "TemplateConfiguration", pkg: "org.example.consent.populator", role: "Plain holder for everything the other classes need.", methods: ["profileUrl", "loincCategory*", "miiCategorySystem", "consentCategory", "policyValueSet", "validityPeriod"] }
+      ],
+      logic: [
+        "Find the LOINC category in the profile: the slice \"loinc\" pins the code 57016-8.",
+        "Find the MII category in the profile: the slice \"mii\" pins the code. Depending on the profile version the system is pinned on the slice or on its coding.",
+        "Read the profile URL, the consent category and the policy value set from the template. If one is missing, stop with an error that names the property.",
+        "If the profile pins a category code that differs from the template, use the profile's code and log a warning.",
+        "Read VALIDITY_PERIOD from the template. Use defaults for scope (research) and policy rule (OPTIN) when the template has none."
+      ],
+      code:
+`LoincCategory loinc = extractLoincCategory(miiProfile);        // slice "loinc" -> 57016-8
+String profileUrl   = extractProfileUrl(consentTemplate);       // template, else domain; missing -> exception
+
+CategorySlice miiSlice = findMiiCategorySlice(miiProfile, loinc.system, loinc.code);
+String consentCategory = extractConsentCategory(consentTemplate);
+if (miiSlice != null && miiSlice.code != null) {
+    consentCategory = miiSlice.code;                            // the profile wins
+}
+String policyValueSet = extractPolicyValueSet(consentTemplate); // missing -> exception
+
+return new TemplateConfiguration(loinc.code, loinc.system, loinc.display, /* ... */
+        profileUrl, consentCategory, policyValueSet,
+        miiSlice != null ? miiSlice.system : null, /* ... */ consentTemplate);`,
+      notes: [
+        { t: "gap", v: "A template without fhirForceProfileConsent, fhirConsentCategory, fhirPolicyValueSet or VALIDITY_PERIOD stops here with an error. Templates from other sources will need defaults or a mapping." }
+      ]
+    },
+    {
+      id: 5, group: "prepare",
+      title: "Build the form for the tablet",
+      kind: "implemented", phase: "Before the patient",
+      result: "form",
+      explain: "The tablet needs ordered blocks with already-rendered HTML text (institution name substituted, highlights stripped, brackets resolved) and zero FHIR internals. ConsentPopulator.buildFormDefinition() delegates to FormDefinitionBuilder and NarrativeBuilder.renderForForm() to emit a self-contained FormDefinition of INFO and QUESTION blocks.",
+      hlProfile: () => [],
+      hlTemplate: [`${TPL}.header`, `${TPL}.title`, `${TPL}.modulesAssignedConsentModule`, ...ALL_MOD_TEXTS, ...ALL_POL_ASSIGN],
+      classes: [
+        { name: "ConsentPopulator", pkg: "org.example.consent.populator", role: "Builds the tablet-ready FormDefinition by wiring ModuleResolver and NarrativeBuilder.renderForForm() into FormDefinitionBuilder.", methods: ["buildFormDefinition(templateKey, miiProfile, textContext)", "getModulesForTemplate(String templateKey)"] },
+        { name: "NarrativeBuilder", pkg: "org.example.consent.populator", role: "Resolves placeholders in template/module HTML for tablet display (rendering 'falls zutreffend' sections as accepted).", methods: ["renderForForm(rawHtml, consentTemplate, request, config)"] },
+        { name: "FormDefinitionBuilder", pkg: "org.example.consent.form", role: "Sorts module assignments by orderNumber, classifies blocks structurally via isIntro(), and builds FormBlock items.", methods: ["build(String templateKey)", "isIntro(ConsentModule)"] },
+        { name: "FormDefinition / FormBlock / BlockType", pkg: "org.example.consent.form", role: "Immutable tablet UI contract: templateKey, headerHtml, titleHtml, ordered blocks (INFO vs. QUESTION), mandatory flag (false on INFO), findBlock(), questions().", methods: ["getBlocks()", "questions()", "findBlock(moduleKey)", "isQuestion()", "isMandatory()"] }
+      ],
+      logic: [
+        "ConsentPopulator.buildFormDefinition() extracts TemplateConfiguration and passes NarrativeBuilder.renderForForm() as the UnaryOperator<String> textRenderer to FormDefinitionBuilder.",
+        "Sort module assignments by orderNumber; fail immediately if an assigned module is missing from the file.",
+        "Classify blocks structurally via FormDefinitionBuilder.isIntro(ConsentModule): modules with zero assigned policies become BlockType.INFO (never mandatory); modules with policies become BlockType.QUESTION.",
+        "Render headerHtml, titleHtml, and each block's titleHtml/textHtml with institution placeholders resolved and 'falls zutreffend' text kept.",
+        "Expose findBlock(moduleKey) and questions() on FormDefinition so SubmissionMapper can validate tablet answers against the exact form shown."
+      ],
+      code:
+`// ConsentPopulator.java (PATCHES.md)
+public FormDefinition buildFormDefinition(String templateKey, StructureDefinition miiProfile,
+                                          ConsentRequest textContext) {
+    ConsentTemplate consentTemplate = getTemplateSafely(templateKey);
+    TemplateConfiguration cfg = configExtractor.extractConfiguration(consentTemplate, miiProfile);
+    return new FormDefinitionBuilder(moduleResolver,
+            raw -> narrativeBuilder.renderForForm(raw, consentTemplate, textContext, cfg))
+            .build(templateKey);
+}`,
+      notes: [
+        { t: "note", v: "Updated: FormDefinition now carries rendered titleHtml and textHtml with no unresolved '[' placeholders (verified by FormToConsentIntegrationTest), replacing the earlier placeholder-less ModuleInfo list." }
+      ]
+    },
+    {
+      id: 6, group: "session",
+      title: "Identify the patient and check for an existing consent",
+      kind: "planned", phase: "Before the patient",
+      result: "planned6",
+      explain: "Planned, not in the repository yet. Staff enter the patient's details. A resolver finds the patient ID. Then the system asks gICS whether a valid consent already exists, before the patient sees any form.",
+      hlProfile: () => [],
+      hlTemplate: [],
+      classes: [
+        { name: "PatientResolver (proposed)", pkg: "org.example.session", role: "Turns name and date of birth into a patient ID: one match, several matches, or none.", methods: ["resolve(Demographics)"] },
+        { name: "ConsentRegistry (proposed)", pkg: "org.example.session", role: "Asks the central gICS for existing consents of this patient.", methods: ["findCurrentConsents(patientId, templateFamily)"] }
+      ],
+      logic: [
+        "Staff enter the demographics. The resolver searches and returns one patient, several candidates, or nothing.",
+        "Only a single, confirmed match continues. Several candidates or none go to staff.",
+        "Ask the registry for current consents of that patient and template family.",
+        "None found: show the form. A current consent for the same template version: stop. An older one: offer a new consent, and keep the old one in the history."
+      ],
+      code:
+`interface PatientResolver {
+    ResolveResult resolve(Demographics demographics);   // SINGLE | AMBIGUOUS | NONE
+}
+interface ConsentRegistry {
+    List<ExistingConsent> findCurrentConsents(String patientId, String templateFamily);
+}`,
+      notes: [
+        { t: "gap", v: "Illustration of a planned step. The values on the right are examples, nothing like this runs today." }
+      ]
+    },
+    {
+      id: 7, group: "draft",
+      title: "Start the Consent: the envelope",
+      kind: "implemented", phase: "Draft, before the answers",
+      stage: 1, result: "consent",
+      explain: "The Consent resource starts with the fields that do not depend on the patient's answers: which profile it follows, its status, scope, who the patient and organization are, which policy it refers to.",
+      hlProfile: () => ["url"],
+      hlTemplate: [`${TPL}.externProperties.fhirForceProfileConsent`, `${TPL}.externProperties.fhirPolicyValueSet`],
+      classes: [
+        { name: "ConsentPopulator", pkg: "org.example.consent.populator", role: "populateConsent() creates the Consent and fills it field by field.", methods: ["populateConsent(ConsentRequest, StructureDefinition)", "buildScope(config)", "buildPolicies(...)", "buildPolicyRule(config)", "extractSourceReference(...)"] }
+      ],
+      logic: [
+        "meta.profile: the profile URL from the configuration.",
+        "status: active. scope: research (default).",
+        "patient and organization: taken from the request. Without them the request is refused.",
+        "sourceReference: from the request or the template. Otherwise \"QuestionnaireResponse/\" plus the template name.",
+        "policy: a URI. This template has no tfcuConsentOid, so the policy value set is used. policyRule: OPTIN."
+      ],
+      code:
+`Consent consent = new Consent();
+consent.getMeta().addProfile(config.profileUrl);
+consent.setStatus(Consent.ConsentState.ACTIVE);
+consent.setScope(buildScope(config));                       // research
+consent.setPatient(new Reference(request.getPatientId()));
+consent.setDateTime(consentDate);
+consent.addOrganization(new Reference(request.getOrganizationId()));
+consent.setSource(new Reference(extractSourceReference(consentTemplate, request)));
+consent.addPolicy(policy);                                   // uri = tfcuConsentOid, else policyValueSet
+consent.setPolicyRule(buildPolicyRule(config));              // OPTIN`,
+      notes: [
+        { t: "gap", v: "Today populateConsent() runs once, after the patient answered, and refuses a request without decisions. This walkthrough shows its parts in order. Fields that depend on the answers are marked as pending." },
+        { t: "gap", v: "meta.profile comes from the template. If a new profile version has a different URL, it should come from the profile that was loaded." }
+      ]
+    },
+    {
+      id: 8, group: "draft",
+      title: "Add the two categories",
+      kind: "implemented", phase: "Draft, before the answers",
+      stage: 2, result: "consent",
+      explain: "The profile requires two categories: a LOINC code that says \"privacy consent\", and an MII code that says which consent family this is. The profile decides the code systems. Version 1.0.8 pins a different system than 1.0.9, which is why the engine must read it from the profile.",
+      hlProfile: () => ["differential.element[loinc]", "differential.element[mii]", "differential.element[miiCoding]"],
+      hlTemplate: [`${TPL}.externProperties.fhirConsentCategory`],
+      classes: [
+        { name: "ConsentPopulator", pkg: "org.example.consent.populator", role: "buildCategories() creates both category entries.", methods: ["buildCategories(ConsentTemplate, TemplateConfiguration)"] },
+        { name: "TemplateConfiguration", pkg: "org.example.consent.populator", role: "Carries the system and code that step 4 read from the profile.", methods: ["loincCategorySystem / Code / Display", "miiCategorySystem", "consentCategory"] }
+      ],
+      logic: [
+        "LOINC category: system and code from the profile's \"loinc\" slice.",
+        "MII category code: from the configuration (the profile's pinned code).",
+        "MII category system: start from a built-in default, let the template override it, then let the profile override both.",
+        "Use the \"what if\" switch above to see what happens when the default is used instead of the profile."
+      ],
+      code:
+`// 1. LOINC category: values read from the profile
+loincCategory.addCoding().setSystem(config.loincCategorySystem)
+        .setCode(config.loincCategoryCode).setDisplay(config.loincCategoryDisplay);
+
+// 2. MII category
+String system = this.config.getMiiVersionModuleSystem();     // built-in default
+// the template may override it (fhirConsentCategorySystem=...)
+if (config.miiCategorySystem != null) system = config.miiCategorySystem;   // the profile wins
+
+miiCategory.addCoding().setSystem(system)
+        .setCode(config.consentCategory).setDisplay(display);`,
+      notes: []
+    },
+    {
+      id: 9, group: "draft",
+      title: "Create the text the patient reads",
+      kind: "implemented", phase: "Draft, before the answers",
+      stage: 3, result: "consent",
+      explain: "The Consent carries the full consent text as the patient saw it. The template text contains placeholders in square brackets. The engine fills the ones it knows (such as the institution name), keeps the content of \"falls zutreffend\" passages, and removes the rest with a warning.",
+      hlProfile: () => [],
+      hlTemplate: [`${TPL}.header`, `${TPL}.title`, ...ALL_MOD_TEXTS],
+      classes: [
+        { name: "NarrativeBuilder", pkg: "org.example.consent.populator", role: "Builds the XHTML text from header, title and the modules in order.", methods: ["build(template, request, config)", "buildModuleContent(...)", "replacePlaceholders(...)", "cleanHtml(String)"] },
+        { name: "ModuleTypeDetector", pkg: "org.example.consent.populator", role: "Tells intro modules (text only) from questions (text plus the answer).", methods: ["isIntroModule(ConsentModule)"] }
+      ],
+      logic: [
+        "Take the header and title of the template, then each module in order.",
+        "Replace placeholders such as \"[der/dem Name der behandelnden Einrichtung]\" with the institution name from the request.",
+        "\"[falls zutreffend: X]\" keeps X and drops the brackets.",
+        "Any other bracket is removed and reported as an unreplaced placeholder.",
+        "Questions get an answer line after their text. At this point there is no answer yet.",
+        "Clean the HTML to valid XHTML. If that fails, refuse to create the Consent, so a Consent never exists without its full text."
+      ],
+      code:
+`html.append(replacePlaceholders(consentTemplate.getHeader(), consentTemplate, request, true, config, date));
+for (ModuleAssignment a : sortedByOrderNumber(...)) {
+    ConsentModule module = moduleResolver.getModule(a.getModuleKey());
+    html.append(buildModuleContent(module, isAccepted, status, ...));
+    // intro: text only
+    // question: text + "✓ ICH WILLIGE EIN"  or  "✗ ICH WILLIGE NICHT EIN"
+}
+try {
+    narrative.setDivAsString(cleanHtml(html));     // must be valid XHTML
+} catch (Exception e) {
+    throw new IllegalStateException("Narrative is not valid XHTML - refusing to create a consent ...", e);
+}`,
+      notes: [
+        { t: "gap", v: "Placeholders for the biobank operator (\"[der/dem Träger der Biobank(en) bzw. Archive]\") cannot be filled yet and are removed. They need a site configuration." }
+      ]
+    },
+    {
+      id: 10, group: "draft",
+      title: "Prepare the permission slots",
+      kind: "implemented", phase: "Draft, before the answers",
+      stage: 4, result: "consent",
+      explain: "The decisions live in the \"provision\" part. MII uses one main provision of type deny, with one nested provision per question. Each nested provision lists the policy codes of its module. Whether it becomes permit or deny depends on the answer, so that stays open for now.",
+      hlProfile: () => ["differential.element[periodEnd]", "differential.element[periodEnd2]"],
+      hlTemplate: [...ALL_POL_ASSIGN, `${TPL}.expirationProperties`, `${TPL}.externProperties.fhirPolicyValueSet`, "policiesConsentPolicy"],
+      classes: [
+        { name: "ProvisionBuilder", pkg: "org.example.consent.populator", role: "Builds the main provision and one nested provision per question.", methods: ["buildProvisions(...)", "buildNestedProvision(...)"] },
+        { name: "PeriodCalculator", pkg: "org.example.consent.populator", role: "Adds the ISO 8601 duration (P30Y) to the start date.", methods: ["createPeriod(Date, String)", "calculateEndDate(...)"] },
+        { name: "ModuleResolver / ConsentPolicy", pkg: "org.example.consent", role: "Looks up each policy to get its FHIR code and label.", methods: ["getPolicy(key)", "getFhirPolicyCode()", "getLabel()"] }
+      ],
+      logic: [
+        "Main provision: type deny (default), period = signing date to signing date + P30Y.",
+        "For each question module (not intros): look up every policy it controls.",
+        "Each policy becomes one code: system = the policy value set, code = fhirPolicyCode, display = label.",
+        "A nested provision without any code is skipped with a warning, because an empty provision would be invalid FHIR.",
+        "The nested type (permit or deny) is left for the answers."
+      ],
+      code:
+`Provision main = new Provision();
+main.setType(DENY);                                   // default main type
+main.setPeriod(periodCalculator.createPeriod(startDate, config.validityPeriod));   // + P30Y
+
+for (ModuleAssignment a : sortedByOrderNumber(...)) {
+    ConsentModule module = moduleResolver.getModule(a.getModuleKey());
+    if (ModuleTypeDetector.isIntroModule(module)) continue;
+    for (PolicyAssignment pa : module.getPoliciesAssignedConsentPolicy()) {
+        ConsentPolicy policy = moduleResolver.getPolicy(pa.getPolicyKey());
+        nested.addCode(new CodeableConcept().addCoding()
+            .setSystem(config.policyValueSet)
+            .setCode(policy.getFhirPolicyCode())
+            .setDisplay(policy.getLabel()));
+    }
+}`,
+      notes: [
+        { t: "gap", v: "Some policies in the template carry their own duration (for example VALIDITY_PERIOD=P5Y on MDAT_erheben). The nested provisions all use the template's P30Y today, so those shorter periods are not applied." }
+      ]
+    },
+    {
+      id: 11, group: "decide",
+      title: "Validate tablet submission & map to ConsentRequest",
+      kind: "implemented", phase: "The patient decides",
+      stage: 4, result: "request",
+      explain: "The tablet sends a TabletSubmission containing only answers (YES/NO), a Base64 SignaturePayload, signedAt, and an idempotencyKey—never patient or organization IDs. SubmissionMapper validates the submission against the FormDefinition and trusted SessionContext, collecting every problem together before building a ConsentRequest.",
+      hlProfile: () => [],
+      hlTemplate: [`${TPL}.modulesAssignedConsentModule`],
+      classes: [
+        { name: "SubmissionMapper", pkg: "org.example.consent.submission", role: "Validates TabletSubmission against FormDefinition + SessionContext (using an injectable Clock with 5-min skew tolerance) and maps to ConsentRequest.", methods: ["SubmissionMapper()", "SubmissionMapper(Clock)", "toRequest(FormDefinition, SessionContext, TabletSubmission)", "checkSignature(...)", "checkSignedAt(...)"] },
+        { name: "TabletSubmission / Answer / SignaturePayload", pkg: "org.example.consent.submission", role: "Tablet payload: idempotencyKey, Map<String, Answer> (YES | NO), Base64 SignaturePayload, Instant signedAt.", methods: ["getIdempotencyKey()", "getAnswers()", "getSignature()", "getSignedAt()"] },
+        { name: "SessionContext", pkg: "org.example.consent.submission", role: "Backend-owned identity & metadata (patientId, organizationId, patientName, organizationName, institutionName, sourceReference) that the tablet cannot spoof.", methods: ["SessionContext(patientId, organizationId)", "patientName(...)", "organizationName(...)", "institutionName(...)", "sourceReference(...)"] },
+        { name: "SubmissionRejectedException / SubmissionProblem", pkg: "org.example.consent.submission", role: "Collects all 12 possible SubmissionProblem.Code violations at once instead of failing on the first error.", methods: ["getProblems()", "has(SubmissionProblem.Code)"] }
+      ],
+      logic: [
+        "Verify SessionContext has patientId and organizationId (PATIENT_MISSING, ORGANIZATION_MISSING).",
+        "Reject answers targeting unknown modules (UNKNOWN_QUESTION) or text-only INFO blocks (ANSWER_FOR_INFO_BLOCK).",
+        "Require an explicit YES or NO for every QUESTION block (MISSING_ANSWER) and require YES when mandatory is true (MANDATORY_DECLINED).",
+        "Decode Base64 signature image (non-empty) with signerName and format, and verify signedAt is not more than CLOCK_SKEW (5 min) in the future.",
+        "If any problem exists, throw SubmissionRejectedException with the full list; otherwise map YES -> ACCEPTED, NO -> DECLINED and populate SignatureData."
+      ],
+      code:
+`// SubmissionMapper.toRequest(FormDefinition form, SessionContext session, TabletSubmission sub)
+for (FormBlock q : form.questions()) {
+    Answer a = answers.get(q.getModuleKey());
+    if (a == null)
+        problems.add(new SubmissionProblem(Code.MISSING_ANSWER, q.getModuleKey(), ...));
+    else if (q.isMandatory() && a == Answer.NO)
+        problems.add(new SubmissionProblem(Code.MANDATORY_DECLINED, q.getModuleKey(), ...));
+}
+byte[] image = checkSignature(sub.getSignature(), problems);
+checkSignedAt(sub.getSignedAt(), problems); // rejects > clock.instant() + 5 min
+if (!problems.isEmpty()) throw new SubmissionRejectedException(problems);
+
+// Maps trusted SessionContext + Answer.YES/NO + decoded SignatureData -> ConsentRequest`,
+      notes: [
+        { t: "note", v: "Updated: Mandatory questions, completeness (no omitted answers), signature Base64 decoding, clock-skew checks, and session identity isolation are now strictly enforced in org.example.consent.submission. Try toggling a mandatory question to No below." }
+      ]
+    },
+    {
+      id: 12, group: "decide",
+      title: "Apply the answers & signature metadata",
+      kind: "implemented", phase: "After the answers",
+      stage: 5, result: "consent",
+      explain: "SubmissionMapper produces a validated ConsentRequest carrying ACCEPTED/DECLINED decisions, consentDate = signedAt, and decoded SignatureData. ConsentPopulator then builds the final Consent: each nested provision becomes permit or deny, periods are calculated, and the XHTML text records each answer.",
+      hlProfile: () => ["differential.element[periodEnd]", "differential.element[periodEnd2]"],
+      hlTemplate: [...ALL_POL_ASSIGN],
+      classes: [
+        { name: "ConsentPopulator", pkg: "org.example.consent.populator", role: "Receives the ConsentRequest produced by SubmissionMapper and populates the Consent.", methods: ["populateConsent(ConsentRequest, StructureDefinition)"] },
+        { name: "ProvisionBuilder", pkg: "org.example.consent.populator", role: "Sets permit or deny on every nested provision.", methods: ["buildNestedProvision(...)", "buildDecisionMap(request)"] },
+        { name: "NarrativeBuilder", pkg: "org.example.consent.populator", role: "Adds the answer line after each question.", methods: ["buildModuleContent(...)"] },
+        { name: "PeriodCalculator", pkg: "org.example.consent.populator", role: "Computes the end date from signedAt + P30Y.", methods: ["createPeriod(Date, String)"] }
+      ],
+      logic: [
+        "Put all mapped ModuleDecisions (ACCEPTED / DECLINED) into a map by module key.",
+        "ACCEPTED becomes permit, DECLINED becomes deny.",
+        "Start date = signedAt from TabletSubmission, end date = start + P30Y.",
+        "Write the answer line into the XHTML text of each question."
+      ],
+      code:
+`// ConsentRequest from SubmissionMapper already has ACCEPTED/DECLINED + SignatureData
+Consent consent = populator.populateConsent(consentRequest, miiSnapshot);
+
+// Inside ProvisionBuilder:
+String provisionType = "deny";
+if (decision != null) {
+    if ("ACCEPTED".equalsIgnoreCase(decision.getStatus()))      provisionType = "permit";
+    else if ("DECLINED".equalsIgnoreCase(decision.getStatus())) provisionType = "deny";
+}
+provision.setType("permit".equalsIgnoreCase(provisionType) ? PERMIT : DENY);
+provision.setPeriod(periodCalculator.createPeriod(startDate, config.validityPeriod));`,
+      notes: []
+    },
+    {
+      id: 13, group: "finish",
+      title: "Validate against the profile",
+      kind: "implemented", phase: "After the answers",
+      stage: 5, result: "validation",
+      explain: "The finished Consent is checked against the snapshot of the selected profile. Errors mean the Consent breaks the rulebook. Warnings are hints, mostly about code systems the validator does not know.",
+      hlProfile: () => ["differential"],
+      hlTemplate: [],
+      classes: [
+        { name: "FhirValidatorService", pkg: "org.example.validation", role: "Wraps the HAPI validator and reports errors and warnings.", methods: ["init()", "validate(Resource)"] },
+        { name: "ValidationSupportFactory", pkg: "org.example.validation", role: "Provides the chain that contains the profile snapshot from step 3.", methods: ["createSupportChain()"] }
+      ],
+      logic: [
+        "Create one validator with the support chain, so it finds the profile by its URL.",
+        "Unknown profiles are an error, not a silent pass.",
+        "Validate the Consent. The result is successful when no message has the severity ERROR or FATAL.",
+        "Warnings are logged but do not fail the Consent."
+      ],
+      code:
+`FhirInstanceValidator v = new FhirInstanceValidator(fhirContext);
+v.setValidationSupport(supportChain);       // contains the generated profile snapshot
+v.setErrorForUnknownProfiles(true);
+v.setAnyExtensionsAllowed(false);
+
+ValidationResult result = validator.validateWithResult(consent);
+result.isSuccessful();                      // false if any message is ERROR or FATAL`,
+      notes: []
+    },
+    {
+      id: 14, group: "finish",
+      title: "Sign and store",
+      kind: "planned", phase: "After the answers",
+      result: "planned14",
+      explain: "Partially implemented: TabletSubmission (with idempotencyKey, Base64 signature, and signedAt) and SubmissionMapper (producing SignatureData with decoded image bytes, signerName, format, and signedDate) are now in the repository. Database persistence and audit storage remain planned.",
+      hlProfile: () => [],
+      hlTemplate: [],
+      classes: [
+        { name: "SignatureData & SignaturePayload", pkg: "org.example.consent.populator / submission", role: "Implemented: SignaturePayload carries Base64 image + signerName + format from the tablet; SubmissionMapper decodes and validates it into SignatureData.", methods: ["getImageData()", "getFormat()", "getSignerName()", "getSignedDate()"] },
+        { name: "ConsentSubmissionService (proposed)", pkg: "org.example.session", role: "Orchestrates SubmissionMapper, ConsentPopulator, FhirValidatorService, and idempotent DB persistence with status READY.", methods: ["submit(sessionId, TabletSubmission)"] }
+      ],
+      logic: [
+        "Receive TabletSubmission with idempotencyKey so network retries return the existing stored record.",
+        "Run SubmissionMapper.toRequest(form, session, submission) to enforce completeness, mandatory answers, signature decoding, and clock skew.",
+        "Build and validate the Consent with the profile version pinned when the session started.",
+        "Persist Consent JSON, decoded SignatureData, and a hash of the rendered FormDefinition text with status READY."
+      ],
+      code:
+`// Implemented in SubmissionMapper:
+SignaturePayload sp = submission.getSignature();
+SignatureData sd = new SignatureData();
+sd.setImageData(image); // Base64 decoded & verified non-empty
+sd.setFormat(sp.getFormat());
+sd.setSignerName(sp.getSignerName());
+sd.setSignedDate(Date.from(submission.getSignedAt()));
+request.setSignature(sd);
+
+// Planned persistence wrapper:
+record ConsentRecord(String id, String sessionId, String idempotencyKey,
+                     String consentJson, SignatureData signature, String textHash, Status status) {}`,
+      notes: [
+        { t: "note", v: "Updated: SignaturePayload -> SubmissionMapper -> SignatureData decoding and validation are now implemented; database persistence is the remaining planned piece." }
+      ]
+    },
+    {
+      id: 15, group: "finish",
+      title: "Deliver to the target server",
+      kind: "planned", phase: "After the answers",
+      result: "planned15",
+      explain: "Planned. A background job sends stored consents to the target server and retries when it fails. Just before sending, it checks the registry again, in case a consent was added in the meantime.",
+      hlProfile: () => [],
+      hlTemplate: [],
+      classes: [
+        { name: "DeliveryWorker (proposed)", pkg: "org.example.delivery", role: "Picks up READY records, sends them, records the outcome.", methods: ["run()", "send(ConsentRecord)"] },
+        { name: "ConsentRegistry (proposed)", pkg: "org.example.session", role: "Re-checks for a conflicting consent right before sending.", methods: ["findCurrentConsents(...)"] }
+      ],
+      logic: [
+        "Take records with status READY.",
+        "Check again for a conflicting consent. If one appeared, hold the record for staff.",
+        "Send it with a PUT and a client-assigned id, so sending twice has the same effect as once.",
+        "On success set SENT. On failure retry with growing delays, then mark FAILED and alert staff."
+      ],
+      code:
+`PUT [target-server]/Consent/{id}
+Content-Type: application/fhir+json
+
+// 2xx   -> status SENT
+// error -> retry with backoff, then FAILED`,
+      notes: [
+        { t: "gap", v: "Illustration of a planned step. Nothing like this exists in the repository yet." }
+      ]
+    }
+  ];
+
+  /* ---------- UI components ---------- */
+  const { useState, useMemo, useEffect, useRef, Fragment } = React;
+
+  function Chip({ kind, children }) {
+    return React.createElement("span", { className: `chip chip-${kind}` }, children);
+  }
+
+  const SOURCE_LABELS = { profile: "profile", template: "template", default: "default", session: "session" };
+
+  function pathMatches(linePath, hlPaths) {
+    for (const h of hlPaths) {
+      if (linePath === h || linePath.startsWith(h + ".") || linePath.startsWith(h + "[")) return true;
+    }
+    return false;
+  }
+
+  function LineText({ text }) {
+    const m = text.match(/^(\s*)("[^"]+"): (.*)$/s);
+    const renderVal = v => v.split(/(⟨[^⟩]*⟩)/).map((part, i) =>
+      part.startsWith("⟨")
+        ? React.createElement("span", { key: i, className: "pend" }, part)
+        : React.createElement(Fragment, { key: i }, part)
+    );
+    if (m) {
+      return React.createElement(React.Fragment, null,
+        React.createElement("span", { className: "k" }, m[2]), ": ", renderVal(m[3]));
+    }
+    return React.createElement(React.Fragment, null, renderVal(text));
+  }
+
+  function JsonView({ obj, hl = [], prev = null, tone = "neutral", label }) {
+    const lines = useMemo(() => flattenJson(obj), [obj]);
+    const prevSet = useMemo(() => (prev ? new Set(flattenJson(prev).map(normLine)) : null), [prev]);
+    const boxRef = useRef(null);
+    const hlKey = hl.join("|");
+
+    useEffect(() => {
+      const el = boxRef.current;
+      if (!el) return;
+      const first = el.querySelector(".hit, .add");
+      if (first) {
+        el.scrollTop = Math.max(0, first.offsetTop - 48);
+      } else {
+        el.scrollTop = 0;
+      }
+    }, [hlKey, obj]);
+
+    return React.createElement("div", { className: `jv tone-${tone}`, ref: boxRef, role: "region", "aria-label": label, tabIndex: 0 },
+      lines.map((l, idx) => {
+        const hit = hl.length > 0 && pathMatches(l.path, hl);
+        const add = prevSet && !prevSet.has(normLine(l));
+        return React.createElement("div", {
+          key: idx,
+          className: "ln" + (hit ? " hit" : "") + (add ? " add" : ""),
+          style: { "--d": l.depth }
+        }, React.createElement("span", { className: "tx" }, React.createElement(LineText, { text: l.text })));
+      })
+    );
+  }
+
+  function ClassCard({ c, planned }) {
+    return React.createElement("div", { className: "cls" + (planned ? " planned" : "") },
+      React.createElement("div", { className: "cls-name" }, c.name),
+      React.createElement("div", { className: "cls-pkg" }, c.pkg),
+      React.createElement("p", { className: "cls-role" }, c.role),
+      React.createElement("ul", { className: "cls-methods" },
+        c.methods.map(m => React.createElement("li", { key: m }, React.createElement("code", null, m)))
+      )
+    );
+  }
+
+  function CodeBlock({ code }) {
+    return React.createElement("pre", { className: "code", tabIndex: 0 },
+      React.createElement("code", null, code)
+    );
+  }
+
+  function ConfigTable({ rows }) {
+    return React.createElement("div", { className: "cfg", role: "table", "aria-label": "Configuration values and where they come from" },
+      rows.map(r => React.createElement("div", { className: "cfg-row", role: "row", key: r.field },
+        React.createElement("div", { className: "cfg-f", role: "cell" }, r.field),
+        React.createElement("div", { className: "cfg-v", role: "cell" }, r.value),
+        React.createElement("div", { className: "cfg-s", role: "cell" },
+          React.createElement(Chip, { kind: r.source }, "from ", SOURCE_LABELS[r.source]),
+          React.createElement("span", { className: "cfg-w" }, r.where)
+        )
+      ))
+    );
+  }
+
+  function NarrativeView({ ctx, final }) {
+    const { blocks, removed } = useMemo(() => buildNarrative(ctx, final), [ctx.institution, ctx.decisions, final]);
+    const renderSeg = (s, i) => {
+      if (s.t === "inst") return React.createElement("mark", { key: i, className: "m-inst", title: "Replaced " + s.was }, s.v);
+      if (s.t === "kept") return React.createElement("mark", { key: i, className: "m-kept", title: "Kept the content of " + s.was }, s.v);
+      if (s.t === "removed") return React.createElement("mark", { key: i, className: "m-removed", title: "Removed, no value known" }, s.v);
+      return React.createElement(Fragment, { key: i }, s.v);
+    };
+    return React.createElement("div", { className: "narr" },
+      React.createElement("div", { className: "legend" },
+        React.createElement("mark", { className: "m-inst" }, "institution name"),
+        React.createElement("mark", { className: "m-kept" }, "\"falls zutreffend\" kept"),
+        React.createElement("mark", { className: "m-removed" }, "removed placeholder")
+      ),
+      blocks.map((b, idx) => {
+        if (b.k === "status") {
+          const cls = b.status === "ACCEPTED" ? "st-yes" : b.status === "DECLINED" ? "st-no" : "st-wait";
+          const txt = b.status === "ACCEPTED" ? "✓ ICH WILLIGE EIN"
+                    : b.status === "DECLINED" ? "✗ ICH WILLIGE NICHT EIN"
+                    : "Waiting for the patient's answer";
+          return React.createElement("div", { key: idx, className: "st " + cls }, txt);
+        }
+        const Tag = b.k;
+        return React.createElement(Tag, { key: idx }, b.segs.map(renderSeg));
+      }),
+      React.createElement("p", { className: "narr-note" },
+        "Text shortened to 7 of the 18 modules. Warning in the log:", " ",
+        removed.length ? `unreplaced placeholders ${removed.join(", ")}` : "no unreplaced placeholders", ".")
+    );
+  }
+
+  function TabletView({ ctx, setDecisions }) {
+    const setOne = (key, val) => setDecisions({ ...ctx.decisions, [key]: val });
+    const probs = evaluateSubmissionProblems(ctx);
+    return React.createElement("div", { className: "tablet" },
+      React.createElement("div", { className: "tablet-bar" }, "Patient's tablet · ", ctx.institution),
+      QUESTIONS.map(m => React.createElement("div", { className: "q", key: m.key },
+        React.createElement("div", { className: "q-meta" },
+          m.name,
+          m.mandatory && React.createElement(Chip, { kind: "warn" }, "mandatory")
+        ),
+        React.createElement("p", { className: "q-text" }, m.text),
+        React.createElement("div", { className: "seg", role: "group", "aria-label": `Answer for ${m.name}` },
+          React.createElement("button", {
+            type: "button",
+            className: ctx.decisions[m.key] === "ACCEPTED" ? "on yes" : "",
+            "aria-pressed": ctx.decisions[m.key] === "ACCEPTED",
+            onClick: () => setOne(m.key, "ACCEPTED")
+          }, "Yes, I consent"),
+          React.createElement("button", {
+            type: "button",
+            className: ctx.decisions[m.key] === "DECLINED" ? "on no" : "",
+            "aria-pressed": ctx.decisions[m.key] === "DECLINED",
+            onClick: () => setOne(m.key, "DECLINED")
+          }, "No")
+        )
+      )),
+      probs.length > 0
+        ? React.createElement("div", {
+            className: "callout",
+            style: { borderLeftColor: "var(--err)", background: "var(--err-bg)", color: "var(--err)" }
+          },
+          React.createElement("strong", null, `SubmissionRejectedException (${probs.length} problem${probs.length === 1 ? "" : "s"}): `),
+          probs.map(p => `${p.code} [${p.moduleKey}]`).join(", ")
+        )
+        : React.createElement("div", {
+            className: "callout",
+            style: { borderLeftColor: "var(--result)", background: "var(--result-bg)", color: "var(--result)" }
+          }, "SubmissionMapper.toRequest(): valid (all questions answered, mandatory questions = YES, signature & signedAt valid).")
+    );
+  }
+
+  function ValidationView({ ctx }) {
+    const res = useMemo(() => validateSimulated(ctx), [ctx.profileVersion, ctx.oldBug, ctx.decisions, ctx.institution]);
+    const ok = res.blocking === 0 && res.errors === 0;
+    const okWithKnown = res.blocking === 0 && res.errors > 0;
+    return React.createElement("div", { className: "val" },
+      React.createElement("div", { className: "val-sum " + (ok ? "ok" : okWithKnown ? "warn" : "err") },
+        React.createElement("strong", null, ok ? "Successful" : "Not successful"),
+        React.createElement("span", null, `${res.errors} error${res.errors === 1 ? "" : "s"}, ${res.warnings} warning${res.warnings === 1 ? "" : "s"}`),
+        okWithKnown && React.createElement("span", null, "Only the known profile 1.1.0 slicing message. The tests ignore it.")
+      ),
+      React.createElement("ul", { className: "val-list" },
+        res.rows.map((r, i) => React.createElement("li", { key: i, className: `val-row ${r.sev}` },
+          React.createElement("div", { className: "val-h" },
+            React.createElement(Chip, { kind: r.sev }, r.sev),
+            React.createElement("code", null, r.path)
+          ),
+          React.createElement("p", null, r.msg),
+          React.createElement("div", { className: "val-id" }, r.id, r.note ? ` · ${r.note}` : "")
+        ))
+      ),
+      React.createElement("p", { className: "narr-note" },
+        "Messages are the ones the real validator produced in your runs. The simulation decides which of them apply to the selected profile and answers.")
+    );
+  }
+
+  function plannedStep6(ctx) {
+    return {
+      illustration: "Example values",
+      session: {
+        sessionId: "S-2026-12-13-0042",
+        templateKey: TPL_KEY,
+        profile: "mii-pr-consent-einwilligung|" + ctx.profileVersion,
+        resolve: {
+          input: { name: "Mustermann, Max", birthDate: "1980-04-12" },
+          result: "SINGLE",
+          patientId: ctx.patientRef,
+          confirmedByStaff: true
+        },
+        registry: { currentConsents: [], decision: "show the form" }
+      }
+    };
+  }
+
+  function plannedStep14(ctx) {
+    return {
+      illustration: "Mixed: signature mapping implemented, DB persistence planned",
+      implementedSignatureData: {
+        signerName: "Max Mustermann",
+        format: "image/png",
+        signedDate: SAMPLE_DATE,
+        imageData: "⟨decoded byte[] from TabletSubmission.signature⟩"
+      },
+      plannedRecord: {
+        id: "⟨generated id⟩",
+        idempotencyKey: "sub-2026-12-13-0042",
+        status: "READY",
+        templateKey: TPL_KEY,
+        profileVersion: ctx.profileVersion,
+        patient: ctx.patientRef,
+        consent: "⟨the Consent from step 12⟩",
+        textHash: "⟨hash of the FormDefinition text shown⟩",
+        validation: "passed"
+      }
+    };
+  }
+
+  function plannedStep15() {
+    return {
+      illustration: "Example values",
+      delivery: {
+        before: "ConsentRegistry.findCurrentConsents(...) once more",
+        request: "PUT [target-server]/Consent/⟨id⟩",
+        success: "status SENT",
+        failure: "retry with growing delays, then FAILED and alert staff"
+      }
+    };
+  }
+
+  function ResultPane({ step, ctx, setDecisions }) {
+    const [tab, setTab] = useState("main");
+    useEffect(() => setTab("main"), [step.id]);
+
+    const stage = step.stage;
+    const prevStage = stage && stage > 1 ? stage - 1 : null;
+    const consent = useMemo(() => (stage ? buildConsentAtStage(ctx, stage) : null), [ctx, stage]);
+    const prevConsent = useMemo(() => (step.result === "consent" && prevStage ? buildConsentAtStage(ctx, prevStage) : null), [ctx, step.result, prevStage]);
+
+    const tabs = [];
+    let stateChip = { tone: "neutral", label: "" };
+    let note = null;
+
+    if (step.result === "object") {
+      let obj;
+      if (step.id === 1) {
+        obj = {
+          ExchangeFormatDefinition: {
+            domain: TEMPLATE_DATA.domain.name,
+            supportedVersion: "2024.3.0",
+            policiesConsentPolicy: `${TEMPLATE_DATA.counts.policies} objects`,
+            modulesConsentModule: `${TEMPLATE_DATA.counts.modules} objects`,
+            templatesConsentTemplate: `${TEMPLATE_DATA.counts.templates} object`
+          },
+          consent: "⟨no Consent exists yet⟩"
+        };
+      } else if (step.id === 2) {
+        obj = {
+          policyMap: { size: TEMPLATE_DATA.counts.policies, exampleKey: "MII;MDAT_erheben;1.1" },
+          moduleMap: { size: TEMPLATE_DATA.counts.modules, exampleKey: "MII;PATDAT_erheben_speichern_nutzen;1.9" },
+          templateMap: { size: TEMPLATE_DATA.counts.templates, keys: [TPL_KEY] },
+          consent: "⟨no Consent exists yet⟩"
+        };
+      } else {
+        const p = getProfile(ctx.profileVersion);
+        obj = {
+          loadedProfile: { url: p.url, version: p.version, baseDefinition: p.baseDefinition },
+          differentialElements: p.diffCount,
+          baseProfilesLoadedFirst: p.baseDefinition === "http://hl7.org/fhir/StructureDefinition/Consent"
+            ? []
+            : ["ConsentManagementConsent.json (German base)"],
+          snapshot: "generated by HAPI and registered under the profile URL",
+          consent: "⟨no Consent exists yet⟩"
+        };
+      }
+      stateChip = { tone: "neutral", label: "In memory, no Consent yet" };
+      tabs.push({ id: "main", label: "In memory", node: React.createElement(JsonView, { obj, tone: "java", label: "In-memory objects" }) });
+    } else if (step.result === "config") {
+      const { rows } = extractConfig(ctx.profileVersion);
+      stateChip = { tone: "neutral", label: "TemplateConfiguration, no Consent yet" };
+      note = "TemplateConfiguration: each value and where it comes from.";
+      tabs.push({ id: "main", label: "Configuration", node: React.createElement(ConfigTable, { rows }) });
+    } else if (step.result === "form") {
+      stateChip = { tone: "neutral", label: "FormDefinition (7 of 18 blocks shown)" };
+      note = "Produced by ConsentPopulator.buildFormDefinition(): ordered INFO and QUESTION blocks with rendered HTML.";
+      tabs.push({
+        id: "main",
+        label: "FormDefinition (JSON)",
+        node: React.createElement(JsonView, { obj: buildFormDefinitionPreview(ctx), tone: "java", label: "FormDefinition JSON" })
+      });
+    } else if (step.result === "consent") {
+      stateChip = stage >= 5
+        ? { tone: "final", label: "Complete, with the patient's answers" }
+        : { tone: "draft", label: "Draft, before the patient answers" };
+      tabs.push({
+        id: "main",
+        label: "Consent (FHIR JSON)",
+        node: React.createElement(JsonView, { obj: consent, prev: prevConsent, tone: "result", label: "Consent JSON" })
+      });
+      if (stage >= 3) {
+        tabs.push({
+          id: "text",
+          label: "Text for the patient",
+          node: React.createElement(NarrativeView, { ctx, final: stage >= 5 })
+        });
+      }
+      if (prevConsent) {
+        note = "Green lines are new or changed in this step.";
+      } else {
+        note = "These are the first fields of the Consent.";
+      }
+    } else if (step.result === "request") {
+      const probs = evaluateSubmissionProblems(ctx);
+      stateChip = probs.length > 0
+        ? { tone: "draft", label: `Rejected by SubmissionMapper (${probs.length})` }
+        : { tone: "final", label: "Valid TabletSubmission -> ConsentRequest" };
+      tabs.push({
+        id: "main",
+        label: "Tablet",
+        node: React.createElement(TabletView, { ctx, setDecisions })
+      });
+      tabs.push({
+        id: "sub",
+        label: "TabletSubmission + Session",
+        node: React.createElement(JsonView, {
+          obj: {
+            sessionContext: buildSessionContextPreview(ctx),
+            tabletSubmission: buildTabletSubmissionPreview(ctx)
+          },
+          tone: "request",
+          label: "TabletSubmission and SessionContext JSON"
+        })
+      });
+      tabs.push({
+        id: "req",
+        label: probs.length > 0 ? "Rejection (Problems)" : "Mapped ConsentRequest",
+        node: probs.length > 0
+          ? React.createElement(JsonView, {
+              obj: { exception: "SubmissionRejectedException", problems: probs },
+              tone: "request",
+              label: "SubmissionProblems JSON"
+            })
+          : React.createElement(JsonView, {
+              obj: buildConsentRequest(ctx),
+              tone: "result",
+              label: "Mapped ConsentRequest JSON"
+            })
+      });
+    } else if (step.result === "validation") {
+      stateChip = { tone: "final", label: `Checked against profile ${ctx.profileVersion}` };
+      tabs.push({ id: "main", label: "Validation", node: React.createElement(ValidationView, { ctx }) });
+      tabs.push({ id: "json", label: "Consent (FHIR JSON)", node: React.createElement(JsonView, { obj: consent, tone: "result", label: "Consent JSON" }) });
+      tabs.push({ id: "text", label: "Text for the patient", node: React.createElement(NarrativeView, { ctx, final: true }) });
+    } else {
+      const ex = step.result === "planned6" ? plannedStep6(ctx)
+               : step.result === "planned14" ? plannedStep14(ctx)
+               : plannedStep15();
+      stateChip = { tone: "planned", label: "Planned, not in the repository yet" };
+      tabs.push({ id: "main", label: "Example", node: React.createElement(JsonView, { obj: ex, tone: "planned", label: "Planned step example" }) });
+    }
+
+    const active = tabs.find(t => t.id === tab) || tabs[0];
+
+    return React.createElement("section", { className: "box result", "aria-labelledby": "h-result" },
+      React.createElement("header", { className: "box-h" },
+        React.createElement("h2", { id: "h-result" }, "Result"),
+        React.createElement("span", { className: `state state-${stateChip.tone}` }, stateChip.label)
+      ),
+      tabs.length > 1 && React.createElement("div", { className: "tabs", role: "tablist" },
+        tabs.map(t => React.createElement("button", {
+          key: t.id, type: "button", role: "tab",
+          "aria-selected": active.id === t.id,
+          className: active.id === t.id ? "on" : "",
+          onClick: () => setTab(t.id)
+        }, t.label))
+      ),
+      note && active.id === "main" && React.createElement("p", { className: "box-note" }, note),
+      React.createElement("div", { className: "box-b" }, active.node)
+    );
+  }
+
+  function SessionPanel({ ctx, setCtx }) {
+    const on = field => e => setCtx({ ...ctx, [field]: e.target.value });
+    return React.createElement("details", { className: "session", open: true },
+      React.createElement("summary", null, "Session inputs"),
+      React.createElement("div", { className: "session-grid" },
+        React.createElement("label", { htmlFor: "in-profile" },
+          "Profile version",
+          React.createElement("select", { id: "in-profile", value: ctx.profileVersion, onChange: on("profileVersion") },
+            PROFILES.map(p => React.createElement("option", { key: p.id, value: p.id }, p.label))
+          )
+        ),
+        React.createElement("label", { htmlFor: "in-inst" },
+          "Institution name",
+          React.createElement("input", { id: "in-inst", type: "text", value: ctx.institution, onChange: on("institution") })
+        ),
+        React.createElement("label", { htmlFor: "in-patient" },
+          "Patient reference",
+          React.createElement("input", { id: "in-patient", type: "text", value: ctx.patientRef, onChange: on("patientRef") })
+        ),
+        React.createElement("label", { htmlFor: "in-org" },
+          "Organization reference",
+          React.createElement("input", { id: "in-org", type: "text", value: ctx.orgRef, onChange: on("orgRef") })
+        ),
+        React.createElement("label", { className: "check", htmlFor: "in-bug" },
+          React.createElement("input", {
+            id: "in-bug", type: "checkbox", checked: ctx.oldBug,
+            onChange: e => setCtx({ ...ctx, oldBug: e.target.checked })
+          }),
+          React.createElement("span", null,
+            "What if: use the built-in category system instead of the profile's",
+            React.createElement("small", null, " (the bug fixed earlier; shows an error with profile 1.0.8)")
+          )
+        )
+      )
+    );
+  }
+
+  function initialStepFromHash() {
+    const m = /^#step-(\d+)$/.exec(window.location.hash || "");
+    const n = m ? parseInt(m[1], 10) : 1;
+    return Math.min(Math.max(n, 1), STEPS.length);
+  }
+
+  function App() {
+    const [stepId, setStepId] = useState(initialStepFromHash);
+    const [ctx, setCtx] = useState({
+      profileVersion: "2026",
+      institution: "Universitätsklinikum Bochum",
+      patientRef: "Patient/123456",
+      orgRef: "Organization/hospital-123",
+      oldBug: false,
+      decisions: defaultDecisions()
+    });
+
+    const step = STEPS[stepId - 1];
+
+    const go = id => {
+      const next = Math.min(Math.max(id, 1), STEPS.length);
+      setStepId(next);
+      try { window.history.replaceState(null, "", `#step-${next}`); } catch (_) {}
+    };
+
+    useEffect(() => {
+      const onHash = () => setStepId(initialStepFromHash());
+      window.addEventListener("hashchange", onHash);
+      return () => window.removeEventListener("hashchange", onHash);
+    }, []);
+
+    useEffect(() => {
+      const onKey = e => {
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (e.key === "ArrowRight") go(stepId + 1);
+        if (e.key === "ArrowLeft") go(stepId - 1);
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    });
+
+    const profileObj = useMemo(() => buildProfileView(ctx.profileVersion), [ctx.profileVersion]);
+    const templateObj = useMemo(() => buildTemplateView(), []);
+    const hlProfile = step.hlProfile(ctx.profileVersion);
+    const groupObj = GROUPS.find(g => g.id === step.group);
+
+    return React.createElement("div", { className: "app" },
+      React.createElement("header", { className: "top" },
+        React.createElement("div", { className: "top-in" },
+          React.createElement("div", null,
+            React.createElement("p", { className: "eyebrow" }, "MII eConsent Engine"),
+            React.createElement("h1", null, "From a gICS template and an MII profile to a validated Consent"),
+            React.createElement("p", { className: "lede" },
+              "Follow one consent through the code, step by step. Left: the two inputs, with the parts a step reads highlighted. Middle: the Java class that does the work. Right: the Consent as it forms.")
+          ),
+          React.createElement("div", { className: "legend-src", "aria-label": "Colour key" },
+            React.createElement(Chip, { kind: "profile" }, "profile"),
+            React.createElement(Chip, { kind: "template" }, "template"),
+            React.createElement(Chip, { kind: "default" }, "default"),
+            React.createElement(Chip, { kind: "java" }, "Java")
+          )
+        ),
+        React.createElement(SessionPanel, { ctx, setCtx })
+      ),
+
+      React.createElement("div", { className: "shell" },
+        React.createElement("nav", { className: "rail", "aria-label": "Steps" },
+          GROUPS.map(g => React.createElement("div", { className: "rail-g", key: g.id },
+            React.createElement("div", { className: "rail-gh" }, g.label),
+            STEPS.filter(s => s.group === g.id).map(s => React.createElement("button", {
+              key: s.id, type: "button",
+              className: "rail-b" + (s.id === stepId ? " on" : "") + (s.kind === "planned" ? " planned" : ""),
+              "aria-current": s.id === stepId ? "step" : undefined,
+              onClick: () => go(s.id)
+            },
+              React.createElement("span", { className: "rail-n" }, s.id),
+              React.createElement("span", { className: "rail-t" }, s.title)
+            ))
+          ))
+        ),
+
+        React.createElement("main", { className: "main", id: "main" },
+          React.createElement("div", { className: "stephead" },
+            React.createElement("div", { className: "stephead-top" },
+              React.createElement("span", { className: "crumb" }, `Step ${stepId} of ${STEPS.length} · ${groupObj.label}`),
+              React.createElement("div", { className: "badges" },
+                step.kind === "planned"
+                  ? React.createElement(Chip, { kind: "planned" }, "Planned")
+                  : React.createElement(Chip, { kind: "java" }, "In the repository"),
+                React.createElement(Chip, { kind: step.phase.startsWith("After") ? "final" : step.phase.startsWith("Draft") ? "draft" : "default" }, step.phase)
+              )
+            ),
+            React.createElement("h2", { className: "step-title" }, step.title),
+            React.createElement("p", { className: "step-explain" }, step.explain)
+          ),
+
+          React.createElement("div", { className: "grid" },
+            /* Left column: both inputs */
+            React.createElement("div", { className: "col col-in" },
+              React.createElement("section", { className: "box profile", "aria-labelledby": "h-profile" },
+                React.createElement("header", { className: "box-h" },
+                  React.createElement("h2", { id: "h-profile" }, "Profile ", React.createElement("small", null, "(FHIR StructureDefinition)")),
+                  React.createElement(Chip, { kind: "profile" }, ctx.profileVersion)
+                ),
+                React.createElement("p", { className: "box-note" }, "Simplified: only the elements the engine reads."),
+                React.createElement("div", { className: "box-b" },
+                  React.createElement(JsonView, { obj: profileObj, hl: hlProfile, tone: "profile", label: "Profile" })
+                )
+              ),
+              React.createElement("section", { className: "box template", "aria-labelledby": "h-template" },
+                React.createElement("header", { className: "box-h" },
+                  React.createElement("h2", { id: "h-template" }, "Template ", React.createElement("small", null, "(gICS exchange format)")),
+                  React.createElement(Chip, { kind: "template" }, TEMPLATE_DATA.versionLabel)
+                ),
+                React.createElement("p", { className: "box-note" },
+                  `Simplified: 7 of ${TEMPLATE_DATA.counts.modules} modules and ${TEMPLATE_DATA.policies.length} of ${TEMPLATE_DATA.counts.policies} policies. externProperties is one text in the file and is split here for reading.`),
+                React.createElement("div", { className: "box-b" },
+                  React.createElement(JsonView, { obj: templateObj, hl: step.hlTemplate, tone: "template", label: "Template" })
+                )
+              )
+            ),
+
+            /* Middle column: responsible Java class */
+            React.createElement("div", { className: "col col-logic" },
+              React.createElement("section", { className: "box logic", "aria-labelledby": "h-logic" },
+                React.createElement("header", { className: "box-h" },
+                  React.createElement("h2", { id: "h-logic" }, step.classes.length > 1 ? "Responsible Java classes" : "Responsible Java class"),
+                  step.kind === "planned" && React.createElement(Chip, { kind: "planned" }, "proposed")
+                ),
+                React.createElement("div", { className: "box-b scroll" },
+                  React.createElement("div", { className: "cls-list" },
+                    step.classes.map(c => React.createElement(ClassCard, { key: c.name, c, planned: step.kind === "planned" }))
+                  ),
+                  React.createElement("h3", null, "What happens"),
+                  React.createElement("ol", { className: "logic-list" },
+                    step.logic.map((line, i) => React.createElement("li", { key: i }, line))
+                  ),
+                  React.createElement("h3", null, "Code ", React.createElement("small", null, "(condensed from the repository)")),
+                  React.createElement(CodeBlock, { code: step.code }),
+                  step.notes.map((n, i) => React.createElement("div", { key: i, className: `callout ${n.t}` }, n.v))
+                )
+              )
+            ),
+
+            /* Right column: result */
+            React.createElement("div", { className: "col col-res" },
+              React.createElement(ResultPane, {
+                step, ctx,
+                setDecisions: d => setCtx({ ...ctx, decisions: d })
+              })
+            )
+          ),
+
+          React.createElement("div", { className: "pager" },
+            React.createElement("button", { type: "button", onClick: () => go(stepId - 1), disabled: stepId === 1 }, "← Previous"),
+            React.createElement("span", { className: "pager-mid" }, `${stepId} / ${STEPS.length}`),
+            React.createElement("button", { type: "button", className: "primary", onClick: () => go(stepId + 1), disabled: stepId === STEPS.length }, "Next →")
+          )
+        )
+      )
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+})();
+</script>
+</body>
+</html>
