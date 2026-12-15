@@ -41,6 +41,7 @@ public class ConsentPopulator {
     private final NarrativeBuilder narrativeBuilder;
     private final ProvisionBuilder provisionBuilder;
     private final PeriodCalculator periodCalculator;
+    private final PolicyPeriodRegistry policyPeriods;
 
     /**
      * Constructor - initializes the populator with template data
@@ -58,6 +59,22 @@ public class ConsentPopulator {
      * @param config Externalized configuration
      */
     public ConsentPopulator(ExchangeFormatDefinition template, FhirConsentConfig config) {
+        this(template, config, PolicyPeriodLoader.loadDefault());
+    }
+
+    /**
+     * Constructor with custom configuration and policy validity rules
+     *
+     * @param template The consent template (ExchangeFormatDefinition)
+     * @param config Externalized configuration
+     * @param policyPeriods Start/end rules per policy code, normally from policy-validity-rules.json
+     */
+    public ConsentPopulator(ExchangeFormatDefinition template, FhirConsentConfig config,
+                            PolicyPeriodRegistry policyPeriods) {
+        if (policyPeriods == null) {
+            throw new IllegalArgumentException("Policy validity rules are required");
+        }
+        this.policyPeriods = policyPeriods;
         this.template = template;
         this.config = config != null ? config : new FhirConsentConfig();
         this.policyMap = new HashMap<>();
@@ -72,7 +89,7 @@ public class ConsentPopulator {
         this.configExtractor = new ConfigurationExtractor();
         this.periodCalculator = new PeriodCalculator();
         this.narrativeBuilder = new NarrativeBuilder(moduleResolver);
-        this.provisionBuilder = new ProvisionBuilder(moduleResolver, periodCalculator);
+        this.provisionBuilder = new ProvisionBuilder(moduleResolver, periodCalculator, policyPeriods);
 
         logger.info("ConsentPopulator initialized with {} policies, {} modules, {} templates",
                 policyMap.size(), moduleMap.size(), templateMap.size());
@@ -172,15 +189,15 @@ public class ConsentPopulator {
         long acceptedCount = request.getModuleDecisions() != null ?
                 request.getModuleDecisions().stream()
                         .filter(d -> d != null && d.getStatus() != null &&
-                                ("ACCEPTED".equalsIgnoreCase(d.getStatus()) ||
-                                        "PERMIT".equalsIgnoreCase(d.getStatus())))
+                                     ("ACCEPTED".equalsIgnoreCase(d.getStatus()) ||
+                                             "PERMIT".equalsIgnoreCase(d.getStatus())))
                         .count() : 0;
 
         long deniedCount = request.getModuleDecisions() != null ?
                 request.getModuleDecisions().stream()
                         .filter(d -> d != null && d.getStatus() != null &&
-                                ("DECLINED".equalsIgnoreCase(d.getStatus()) ||
-                                        "DENY".equalsIgnoreCase(d.getStatus())))
+                                     ("DECLINED".equalsIgnoreCase(d.getStatus()) ||
+                                             "DENY".equalsIgnoreCase(d.getStatus())))
                         .count() : 0;
 
         logger.info("Consent populated successfully with {} accepted and {} denied modules",

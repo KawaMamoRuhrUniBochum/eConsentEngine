@@ -22,6 +22,8 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -157,23 +159,25 @@ class ConsentPopulatorTest {
         long expectedAccepted = request.getModuleDecisions().stream()
                 .filter(d -> "ACCEPTED".equals(d.getStatus()))
                 .filter(d -> !ModuleTypeDetector.isIntroModule(moduleByKey.get(d.getModuleKey())))
-                .count();
+                .mapToLong(d -> policyCount(moduleByKey.get(d.getModuleKey())))
+                .sum();
         long permitCount = consent.getProvision().getProvision().stream()
                 .filter(p -> p.getType() == Consent.ConsentProvisionType.PERMIT)
                 .count();
         assertEquals(expectedAccepted, permitCount,
-                "Number of PERMIT provisions should match number of accepted decision modules");
+                "Number of PERMIT provisions should match the number of policies of the accepted modules");
 
         // Verify declined modules map to DENY provisions using structural isIntroModule(ConsentModule)
         long expectedDeclined = request.getModuleDecisions().stream()
                 .filter(d -> "DECLINED".equals(d.getStatus()))
                 .filter(d -> !ModuleTypeDetector.isIntroModule(moduleByKey.get(d.getModuleKey())))
-                .count();
+                .mapToLong(d -> policyCount(moduleByKey.get(d.getModuleKey())))
+                .sum();
         long denyCount = consent.getProvision().getProvision().stream()
                 .filter(p -> p.getType() == Consent.ConsentProvisionType.DENY)
                 .count();
         assertEquals(expectedDeclined, denyCount,
-                "Number of DENY provisions should match number of declined decision modules");
+                "Number of DENY provisions should match the number of policies of the declined modules");
 
         // Validate
         FhirValidatorService validatorService = new FhirValidatorService(fhirContext, supportChain);
@@ -204,14 +208,15 @@ class ConsentPopulatorTest {
 
         long decisionModuleCount = modules.stream()
                 .filter(m -> !ModuleTypeDetector.isIntroModule(moduleByKey.get(m.getModuleKey())))
-                .count();
+                .mapToLong(m -> policyCount(moduleByKey.get(m.getModuleKey())))
+                .sum();
 
         long permitCount = consent.getProvision().getProvision().stream()
                 .filter(p -> p.getType() == Consent.ConsentProvisionType.PERMIT)
                 .count();
 
         assertEquals(decisionModuleCount, permitCount,
-                "All decision modules should have PERMIT provisions when all accepted");
+                "Every policy should have a PERMIT provision when all modules are accepted");
 
         long denyCount = consent.getProvision().getProvision().stream()
                 .filter(p -> p.getType() == Consent.ConsentProvisionType.DENY)
@@ -369,10 +374,14 @@ class ConsentPopulatorTest {
         assertEquals(consent.getDateTime().getTime() / 1000, periodStart.getTime() / 1000,
                 "provision.period.start should match consent.dateTime");
 
+        // Policy provisions use whole days: start = consent day, own end date per policy.
+        String consentDay = consent.getDateTime().toInstant().atZone(ZoneId.systemDefault()).toLocalDate().toString();
         for (Consent.ProvisionComponent provision : consent.getProvision().getProvision()) {
-            Date nestedStart = provision.getPeriod().getStart();
-            assertEquals(consent.getDateTime().getTime() / 1000, nestedStart.getTime() / 1000,
-                    "Nested provision.period.start should match consent.dateTime");
+            assertEquals(consentDay, provision.getPeriod().getStartElement().getValueAsString(),
+                    "Policy provision.period.start should be the consent day");
+            assertTrue(LocalDate.parse(provision.getPeriod().getEndElement().getValueAsString())
+                            .isAfter(LocalDate.parse(consentDay)),
+                    "Policy provision.period.end should be after the start");
         }
 
         Date periodEnd = consent.getProvision().getPeriod().getEnd();
@@ -448,6 +457,11 @@ class ConsentPopulatorTest {
         FhirValidatorService validatorService = new FhirValidatorService(fhirContext, supportChain);
         ValidationResult result = validatorService.validate(consent);
         assertTrue(result.isSuccessful());
+    }
+
+    /** Number of policies of a module = number of provisions it produces (one provision per policy). */
+    private static long policyCount(ConsentModule module) {
+        return module.getPoliciesAssignedConsentPolicy() == null ? 0 : module.getPoliciesAssignedConsentPolicy().size();
     }
 
     // ==========================================

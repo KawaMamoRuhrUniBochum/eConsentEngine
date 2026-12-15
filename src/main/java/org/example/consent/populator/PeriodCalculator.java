@@ -1,5 +1,7 @@
 package org.example.consent.populator;
 
+import org.example.consent.model.PolicyPeriod;
+import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.Period;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +34,29 @@ public class PeriodCalculator {
 
     // Alternative pattern for simpler durations (backward compatibility)
     private static final Pattern SIMPLE_DURATION_PATTERN = Pattern.compile("P(\\d+)([YMDW])", Pattern.CASE_INSENSITIVE);
+
+    private final PolicyPeriodCalculator policyCalculator;
+
+    public PeriodCalculator() {
+        this(ZoneId.systemDefault());
+    }
+
+    /** @param zone decides which calendar day a consent timestamp falls on (policy periods are whole days) */
+    public PeriodCalculator(ZoneId zone) {
+        this.policyCalculator = new PolicyPeriodCalculator(zone);
+    }
+
+    /**
+     * Period of one policy: whole days, start = consent day, end from the policy's own rule.
+     * Written as FHIR dates (for example 2026-03-15 to 2056-03-14), like the reference Consent.
+     */
+    public Period createPolicyPeriod(Date consentDate, PolicyPeriod rule) {
+        PolicyPeriodCalculator.DateRange range = policyCalculator.calculate(consentDate, rule);
+        Period period = new Period();
+        period.setStartElement(new DateTimeType(range.getStart().toString()));
+        period.setEndElement(new DateTimeType(range.getEnd().toString()));
+        return period;
+    }
 
     /**
      * Create a period with start and calculated end date
