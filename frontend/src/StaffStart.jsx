@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react';
+import { createSessionMemory, staffMemory } from './storage.js';
+
+/** Staff side: pick a form version, enter the patient reference, start a session, hand over the tablet. */
+export default function StaffStart({ api, apiBase }) {
+  const saved = staffMemory.load();
+  const [versions, setVersions] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [f, setF] = useState({
+    formVersionId: saved.formVersionId ?? '',
+    patientRef: '',
+    patientName: '',
+    organizationRef: saved.organizationRef ?? 'Organization/',
+    institutionName: saved.institutionName ?? '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [started, setStarted] = useState(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api.listFormVersions()
+      .then((v) => {
+        if (!alive) return;
+        setVersions(v);
+        setF((cur) => (v.some((x) => x.id === cur.formVersionId) || v.length === 0 ? cur : { ...cur, formVersionId: v[0].id }));
+      })
+      .catch((e) => alive && setLoadError(e));
+    return () => { alive = false; };
+  }, [api]);
+
+  const set = (k) => (e) => setF((cur) => ({ ...cur, [k]: e.target.value }));
+  const complete = f.formVersionId && f.patientRef.trim() && f.organizationRef.trim() && f.institutionName.trim();
+
+  const start = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const s = await api.startSession({
+        formVersionId: f.formVersionId,
+        patientRef: f.patientRef.trim(),
+        organizationRef: f.organizationRef.trim(),
+        patientName: f.patientName.trim(),
+        institutionName: f.institutionName.trim(),
+      });
+      staffMemory.save({ formVersionId: f.formVersionId, organizationRef: f.organizationRef.trim(), institutionName: f.institutionName.trim() });
+      if (f.patientName.trim()) createSessionMemory(s.sessionId).setName(f.patientName.trim());
+      setStarted({ ...s, link: `${location.origin}${location.pathname}#/s/${s.sessionId}` });
+      setCopied(false);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(started.link);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <main className="page staff">
+      <h1 className="page-title">Einwilligung starten</h1>
+      <p className="muted">Mitarbeiteransicht. Server: <code>{apiBase}</code></p>
+
+      {loadError && (
+        <div className="panel error" role="alert" data-testid="staff-load-error">
+          <p>Der Server ist nicht erreichbar oder antwortet nicht ({loadError.kind}).</p>
+          <p className="muted">Läuft das Backend auf {apiBase}? Die Seite muss über http://localhost:5173 geöffnet sein (CORS).</p>
+        </div>
+      )}
+
+      {versions && versions.length === 0 && (
+        <div className="panel error" role="alert"><p>Es gibt noch keine aktive Formularversion. Laden Sie zuerst Template und Profil hoch (POST /form-versions).</p></div>
+      )}
+
+      <form onSubmit={start} className="panel form-grid">
+        <label className="field">
+          <span>Formularversion</span>
+          <select value={f.formVersionId} onChange={set('formVersionId')} disabled={!versions?.length}>
+            {(versions ?? []).map((v) => <option key={v.id} value={v.id}>{v.templateKey}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Patientenreferenz</span>
+          <input value={f.patientRef} onChange={set('patientRef')} placeholder="Patient/123456" autoComplete="off" />
+        </label>
+        <label className="field">
+          <span>Name der Patientin / des Patienten (optional, füllt das Namensfeld vor)</span>
+          <input value={f.patientName} onChange={set('patientName')} autoComplete="off" />
+        </label>
+        <label className="field">
+          <span>Einrichtung (Referenz)</span>
+          <input value={f.organizationRef} onChange={set('organizationRef')} placeholder="Organization/hospital-123" autoComplete="off" />
+        </label>
+        <label className="field">
+          <span>Name der Einrichtung (erscheint im Text)</span>
+          <input value={f.institutionName} onChange={set('institutionName')} autoComplete="off" />
+        </label>
+        {error && (
+          <p className="warn" role="alert" data-testid="staff-error">
+            Die Sitzung konnte nicht gestartet werden{error.detail ? `: ${error.detail}` : ` (${error.kind})`}
+          </p>
+        )}
+        <button type="submit" className="btn primary" disabled={!complete || busy}>{busy ? 'Wird gestartet …' : 'Sitzung starten'}</button>
+      </form>
+
+      {started && (
+        <div className="panel ok" data-testid="started">
+          <h2>Sitzung gestartet</h2>
+          <p>Gültig bis {new Date(started.expiresAt).toLocaleString('de-DE')}.</p>
+          <p><code className="link" data-testid="session-link">{started.link}</code></p>
+          <div className="actions tight">
+            <button type="button" className="btn primary" onClick={() => { location.hash = `#/s/${started.sessionId}`; }}>Auf diesem Tablet öffnen</button>
+            <button type="button" className="btn" onClick={copy}>{copied ? 'Kopiert' : 'Link kopieren'}</button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
