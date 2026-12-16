@@ -1,4 +1,22 @@
 ### IntelliJ HTTP client. Start org.example.app.web.EConsentApplication first.
+### 0. Upload a template and a profile (the same check as at start-up: dry run, then ACTIVE).
+###    Returns 201 with the new version, or 422 with the problems. Run it from the project root.
+POST http://localhost:8080/form-versions
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="template"; filename="template.json"
+Content-Type: application/json
+
+< ./src/main/resources/2023-05-12-MII-BroadConsent-1.6.d.json
+--WebAppBoundary
+Content-Disposition: form-data; name="profile"; filename="profile.json"
+Content-Type: application/json
+
+< ./src/main/resources/MII_PR_Consent_Einwilligung.json
+--WebAppBoundary--
+
+###
 ### 1. List the form versions that were registered at start-up
 GET http://localhost:8080/form-versions
 

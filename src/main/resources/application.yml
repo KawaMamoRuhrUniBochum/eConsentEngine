@@ -1,3 +1,9 @@
+spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 25MB
+
 server:
   # No login yet: only reachable from this computer. Change only after authentication exists.
   address: 127.0.0.1

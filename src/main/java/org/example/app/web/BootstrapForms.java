@@ -1,6 +1,8 @@
 package org.example.app.web;
 
-import org.example.app.service.FormVersionService;
+import org.example.app.service.FormCheckFailedException;
+import org.example.app.service.FormUploadService;
+import org.example.app.service.UploadResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -8,35 +10,52 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.io.InputStream;
+
 /**
- * Registers the bundled templates as ACTIVE form versions at start-up, because the store is in memory and
- * the upload endpoint does not exist yet (step 3). Switch off with econsent.bootstrap.enabled=false.
+ * Development convenience: uploads the bundled templates through the same checked path as the endpoint
+ * (dry run included), because the in-memory store is empty after every start. A bundled file that fails the
+ * check is logged and skipped, the application still starts.
+ * Switch off with econsent.bootstrap.enabled=false.
  */
 @Component
 public class BootstrapForms implements ApplicationRunner {
-
     private static final Logger logger = LoggerFactory.getLogger(BootstrapForms.class);
-
     private static final String PROFILE = "MII_PR_Consent_Einwilligung.json";
 
-    private final FormVersionService formVersions;
+    private final FormUploadService uploads;
     private final boolean enabled;
 
-    public BootstrapForms(FormVersionService formVersions, @Value("${econsent.bootstrap.enabled:true}") boolean enabled) {
-        this.formVersions = formVersions;
+    public BootstrapForms(FormUploadService uploads, @Value("${econsent.bootstrap.enabled:true}") boolean enabled) {
+        this.uploads = uploads;
         this.enabled = enabled;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         if (!enabled) return;
-        register("MII;Patienteneinwilligung MII mit Erweiterungsmodul PROM;1.7.b",
-                "2025-01-21 MII BC 1.7.2 mit Erweiterungsmodul PROM.json");
-        register("MII;Patienteneinwilligung MII;1.6.d", "2023-05-12-MII-BroadConsent-1.6.d.json");
+        register("2025-01-21 MII BC 1.7.2 mit Erweiterungsmodul PROM.json");
+        register("2023-05-12-MII-BroadConsent-1.6.d.json");
     }
 
-    private void register(String templateKey, String templateResource) {
-        var v = formVersions.register(templateKey, templateResource, PROFILE);
-        logger.info("Form version {} registered: {} with profile {}", v.getId(), templateKey, PROFILE);
+    private void register(String templateResource) {
+        try {
+            UploadResult r = uploads.upload(read(templateResource), read(PROFILE), null);
+            logger.info("Form version {} registered after dry run: {} with profile {}",
+                    r.version().getId(), r.version().getTemplateKey(), PROFILE);
+        } catch (FormCheckFailedException e) {
+            logger.error("Bundled template {} did not pass the check and is NOT available: {}",
+                    templateResource, e.getProblems());
+        } catch (IOException | RuntimeException e) {
+            logger.error("Bundled template {} could not be registered: {}", templateResource, e.toString());
+        }
+    }
+
+    private static byte[] read(String resource) throws IOException {
+        try (InputStream in = BootstrapForms.class.getClassLoader().getResourceAsStream(resource)) {
+            if (in == null) throw new IOException("Resource not found on classpath: " + resource);
+            return in.readAllBytes();
+        }
     }
 }

@@ -52,6 +52,11 @@ public class ConsentTemplateLoader {
         }
     }
 
+    /** For uploaded templates: the JSON text of an exchange format definition. */
+    public ExchangeFormatDefinition loadFromString(String json) throws IOException {
+        return parseAndProcess(json);
+    }
+
     private ExchangeFormatDefinition parseAndProcess(String json) throws IOException {
         ExchangeFormatDefinition template = objectMapper.readValue(json, ExchangeFormatDefinition.class);
 

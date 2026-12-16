@@ -19,4 +19,7 @@ public interface FormRuntime {
      * Validation errors are reported in the result. Other problems are thrown.
      */
     AssembledConsent assemble(FormVersion version, ConsentRequest request);
+
+    /** Frees what was built for a form version, e.g. after a rejected upload. */
+    default void discard(String formVersionId) { }
 }

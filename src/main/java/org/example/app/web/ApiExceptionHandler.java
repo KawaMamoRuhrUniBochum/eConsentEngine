@@ -1,6 +1,7 @@
 package org.example.app.web;
 
 import org.example.app.service.ConflictException;
+import org.example.app.service.FormCheckFailedException;
 import org.example.app.service.NotFoundException;
 import org.example.app.service.SessionExpiredException;
 import org.example.consent.submission.SubmissionProblem;
@@ -35,6 +36,16 @@ public class ApiExceptionHandler {
     ProblemDetail rejected(SubmissionRejectedException e) {
         ProblemDetail p = problem(HttpStatus.UNPROCESSABLE_ENTITY, "The submission is not complete or not valid");
         List<Map<String, String>> list = e.getProblems().stream().map(ApiExceptionHandler::describe).toList();
+        p.setProperty("problems", list);
+        return p;
+    }
+
+    /** The upload did not pass the dry run. */
+    @ExceptionHandler(FormCheckFailedException.class)
+    ProblemDetail checkFailed(FormCheckFailedException e) {
+        ProblemDetail p = problem(HttpStatus.UNPROCESSABLE_ENTITY, "The template and profile did not pass the check");
+        List<Map<String, String>> list = e.getProblems().stream()
+                .map(x -> Map.of("stage", x.stage(), "message", x.message())).toList();
         p.setProperty("problems", list);
         return p;
     }

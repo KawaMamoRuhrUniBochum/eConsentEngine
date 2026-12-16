@@ -87,6 +87,13 @@ public class FhirResourceLoader {
         }
     }
 
+    /** For uploaded profiles: parses the JSON text and registers the StructureDefinition. */
+    public StructureDefinition loadStructureDefinitionFromString(String json, String source) throws IOException {
+        try (InputStream stream = new java.io.ByteArrayInputStream(json.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            return parseAndAddStructureDefinition(stream, source);
+        }
+    }
+
     // ==========================================
     // Private parsing methods
     // ==========================================

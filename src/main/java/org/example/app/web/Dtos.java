@@ -13,6 +13,9 @@ public final class Dtos {
 
     public record FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt) { }
 
+    public record UploadResultDto(FormVersionDto version, int blocks, int questions,
+                                  java.util.List<String> dryRuns, java.util.List<String> warnings) { }
+
     public record StartSessionRequest(String formVersionId, String patientRef, String organizationRef,
                                String patientName, String institutionName) { }
 

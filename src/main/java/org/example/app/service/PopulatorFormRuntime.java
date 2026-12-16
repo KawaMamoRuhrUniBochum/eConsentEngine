@@ -113,6 +113,11 @@ public class PopulatorFormRuntime implements FormRuntime {
                 || m.getMessage().contains("Consent.category:resultType"));
     }
 
+    @Override
+    public void discard(String formVersionId) {
+        engines.remove(formVersionId);
+    }
+
     private Engine engine(FormVersion version) {
         return engines.computeIfAbsent(version.getId(), id -> {
             try {
@@ -131,7 +136,7 @@ public class PopulatorFormRuntime implements FormRuntime {
         FhirResourceLoader loader = new FhirResourceLoader(fhirContext, parser);
 
         StructureDefinition germanBase = loader.loadStructureDefinitionFromClasspath(GERMAN_PROFILE);
-        StructureDefinition miiProfile = loader.loadStructureDefinitionFromClasspath(version.getProfileResource());
+        StructureDefinition miiProfile = loader.loadStructureDefinitionFromString(version.getProfileJson(), "uploaded profile " + version.getProfileSha256());
         loader.loadCodeSystemFromClasspath("CodeSystem-MiiConsentAnswerCodeSystem.json");
         loader.loadCodeSystemFromClasspath("CodeSystem-MiiConsentPolicyCodeSystem.json");
         loader.loadCodeSystemFromClasspath("CodeSystem-MiiConsentVersionModuleCodeSystem.json");
@@ -147,7 +152,7 @@ public class PopulatorFormRuntime implements FormRuntime {
         StructureDefinition miiSnapshot = snapshots.generateSnapshot(miiProfile, miiProfile.getBaseDefinition());
         loader.getPrePopulatedSupport().addStructureDefinition(miiSnapshot);
 
-        ExchangeFormatDefinition template = new ConsentTemplateLoader().loadFromClasspath(version.getTemplateResource());
+        ExchangeFormatDefinition template = new ConsentTemplateLoader().loadFromString(version.getTemplateJson());
         return new Engine(new ConsentPopulator(template), miiSnapshot, new FhirValidatorService(fhirContext, chain));
     }
 

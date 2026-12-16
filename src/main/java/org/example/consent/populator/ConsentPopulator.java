@@ -161,10 +161,15 @@ public class ConsentPopulator {
         consent.addOrganization(new Reference(request.getOrganizationId()));
         logger.info("Set organization: {}", request.getOrganizationId());
 
-        // 9. Source Reference
+        // 9. Source Reference: only when one is configured (request or template). Consent.source is optional
+        // and a made-up reference to a resource that does not exist breaks servers that check references.
         String sourceRef = extractSourceReference(consentTemplate, request);
-        consent.setSource(new Reference(sourceRef));
-        logger.info("Set source reference: {}", sourceRef);
+        if (sourceRef != null) {
+            consent.setSource(new Reference(sourceRef));
+            logger.info("Set source reference: {}", sourceRef);
+        } else {
+            logger.info("No source reference configured, Consent.source left empty");
+        }
 
         // 10. Policies
         List<Consent.ConsentPolicyComponent> policies = buildPolicies(consentTemplate, config);
@@ -366,7 +371,7 @@ public class ConsentPopulator {
             }
         }
 
-        return "QuestionnaireResponse/" + consentTemplate.getName().replaceAll("\\s+", "-");
+        return null;
     }
 
     // ==========================================

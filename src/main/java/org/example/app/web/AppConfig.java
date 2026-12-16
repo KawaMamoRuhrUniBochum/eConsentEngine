@@ -1,6 +1,7 @@
 package org.example.app.web;
 
 import org.example.app.service.FormRuntime;
+import org.example.app.service.FormUploadService;
 import org.example.app.service.FormVersionService;
 import org.example.app.service.PopulatorFormRuntime;
 import org.example.app.service.SessionService;
@@ -37,6 +38,11 @@ public class AppConfig {
     @Bean
     FormVersionService formVersionService(FormVersionStore store, Clock clock) {
         return new FormVersionService(store, clock, uuids());
+    }
+
+    @Bean
+    FormUploadService formUploadService(FormVersionService formVersions, FormRuntime runtime, Clock clock) {
+        return new FormUploadService(formVersions, runtime, clock);
     }
 
     @Bean

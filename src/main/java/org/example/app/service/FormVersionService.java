@@ -21,14 +21,29 @@ public class FormVersionService {
     }
 
     /**
-     * Registers a form version as ACTIVE. No check yet: the upload-and-check workflow (dry run) comes in step 3.
+     * Stores a form version as ACTIVE without any check. Production code goes through FormUploadService,
+     * which runs the dry run first.
      */
-    public FormVersion register(String templateKey, String templateResource, String profileResource) {
-        FormVersion v = new FormVersion(ids.get(), templateKey, templateResource, profileResource,
+    public FormVersion register(String templateKey, String templateJson, String profileJson) {
+        return register(ids.get(), templateKey, templateJson, profileJson);
+    }
+
+    /** Same, with an id chosen by the caller (the upload service needs the id before the dry run). */
+    public FormVersion register(String id, String templateKey, String templateJson, String profileJson) {
+        FormVersion v = new FormVersion(id, templateKey, templateJson, profileJson,
                 FormVersionStatus.ACTIVE, clock.instant());
         store.save(v);
         return v;
     }
+
+    /** Takes a form version out of use. Sessions that already started keep working. */
+    public FormVersion retire(String id) {
+        FormVersion v = get(id);
+        v.setStatus(FormVersionStatus.RETIRED);
+        return v;
+    }
+
+    public String newId() { return ids.get(); }
 
     public List<FormVersion> listActive() {
         return store.findAll().stream().filter(FormVersion::isActive).toList();
