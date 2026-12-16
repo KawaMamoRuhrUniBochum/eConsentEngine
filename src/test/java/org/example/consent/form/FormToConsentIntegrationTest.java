@@ -140,4 +140,42 @@ class FormToConsentIntegrationTest {
         ValidationResult result = new FhirValidatorService(fhirContext, supportChain).validate(consent);
         assertTrue(result.isSuccessful(), "validation: " + result.getMessages());
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("templates")
+    @DisplayName("the stored narrative contains every word the patient saw on the form, with YES and NO answers")
+    void narrativeContainsFormText(String file, String key) throws Exception {
+        ExchangeFormatDefinition template = templateLoader.loadFromClasspath(file);
+        ConsentPopulator populator = new ConsentPopulator(template);
+        FormDefinition form = form(populator, key);
+
+        TabletSubmission submission = new TabletSubmission();
+        submission.setIdempotencyKey("it-narrative");
+        boolean yes = true;
+        for (FormBlock q : form.questions()) {
+            // first (mandatory) question must be YES, then alternate, so declined modules are covered
+            submission.getAnswers().put(q.getModuleKey(), q.isMandatory() || yes ? Answer.YES : Answer.NO);
+            yes = !yes;
+        }
+        SignaturePayload sp = new SignaturePayload();
+        sp.setSignerName("Max Mustermann");
+        sp.setFormat("png");
+        sp.setImageBase64(Base64.getEncoder().encodeToString(new byte[]{1, 2, 3}));
+        submission.setSignature(sp);
+        submission.setSignedAt(Instant.now().minusSeconds(5));
+
+        SessionContext session = new SessionContext("Patient/123456", "Organization/hospital-123")
+                .institutionName("Universitaetsklinikum Testhausen");
+        Consent consent = populator.populateConsent(new SubmissionMapper().toRequest(form, session, submission), miiSnapshot);
+
+        String narrative = plain(consent.getText().getDivAsString());
+        for (FormBlock b : form.getBlocks()) {
+            assertTrue(narrative.contains(plain(b.getTitleHtml())), "title missing in narrative: " + b.getModuleKey());
+            assertTrue(narrative.contains(plain(b.getTextHtml())), "text differs in narrative: " + b.getModuleKey());
+        }
+    }
+
+    private static String plain(String html) {
+        return org.jsoup.Jsoup.parse(html == null ? "" : html).text().replaceAll("\\s+", " ").trim();
+    }
 }

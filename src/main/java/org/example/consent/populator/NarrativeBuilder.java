@@ -149,13 +149,15 @@ public class NarrativeBuilder {
         // Add title
         if (module.getTitle() != null) {
             html.append(replacePlaceholders(module.getTitle(), consentTemplate, request,
-                    isAccepted, config, consentDate));
+                    true, config, consentDate));
         }
 
-        // Add text
+        // Add text. The wording is always rendered in full ("[falls zutreffend: ...]" kept), exactly as
+        // the form showed it to the patient. Only the label below depends on the decision. Info modules
+        // have no decision, so passing the decision here used to strip words such as "und Biomaterialien".
         String text = module.getText() != null ?
                 replacePlaceholders(module.getText(), consentTemplate, request,
-                        isAccepted, config, consentDate) : "";
+                        true, config, consentDate) : "";
 
         // If intro module, just add text
         if (ModuleTypeDetector.isIntroModule(module)) {
