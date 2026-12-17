@@ -8,10 +8,11 @@
 //   Patient/FLAKY    the first submission request and the browser's own immediate retries (within 150 ms) are stored but the connection drops before any answer
 //   Patient/DOWN     the first submission is answered with 503 and not stored
 //   Patient/ATTN     the consent is stored with status FAILED_VALIDATION (needs attention, cannot be countersigned)
+//   Patient/PDFFAIL  the PDF is not created on countersigning; the first request for it fails with 500, the next works
 //   Patient/CSOUT   the first countersignature is answered with 503 and not stored
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -80,6 +81,21 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
       counter: null,
     };
   }
+  const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+  const makePdf = (c) => Buffer.from(`%PDF-1.7\n% mock PDF for consent ${c.id} created ${new Date().toISOString()}\n%%EOF\n`, 'latin1');
+  /** Ensures the PDF of a complete consent, like ConsentPdfService.ensure. */
+  const ensurePdf = (c) => { if (!c.pdf) { const bytes = makePdf(c); c.pdf = { bytes, sha256: sha256(bytes), sealed: false, createdAt: new Date().toISOString() }; } return c.pdf; };
+  const filePart = (buf, contentType) => {
+    const m = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType ?? '');
+    if (!m) return null;
+    const boundary = Buffer.from('--' + (m[1] ?? m[2]));
+    const start = buf.indexOf(boundary);
+    if (start < 0) return null;
+    const headEnd = buf.indexOf(Buffer.from('\r\n\r\n'), start);
+    if (headEnd < 0) return null;
+    const end = buf.indexOf(Buffer.from('\r\n' + boundary.toString()), headEnd + 4);
+    return buf.subarray(headEnd + 4, end < 0 ? buf.length : end);
+  };
   const consentList = () => [...sessions.values()].filter((x) => x.consent).map((x) => ({ s: x, c: x.consent }));
   const workflow = (c) => (c.status !== 'READY' ? 'NEEDS_ATTENTION' : c.counter ? 'COMPLETE' : 'AWAITING_COUNTERSIGNATURE');
   const summary = ({ s, c }) => ({
@@ -100,9 +116,12 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
       res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': '*' });
       return res.end();
     }
-    let raw = '';
-    req.on('data', (c) => { raw += c; });
+    const chunks = [];
+    req.on('data', (c) => { chunks.push(c); });
     req.on('end', () => {
+      const buf = Buffer.concat(chunks);
+      const multipart = /^multipart\/form-data/.test(req.headers['content-type'] ?? '');
+      const raw = multipart ? '' : buf.toString('utf8');
       let body = {};
       try { body = raw ? JSON.parse(raw) : {}; } catch { return problem(res, 400, 'Bad Request', 'Malformed JSON'); }
       const url = new URL(req.url, 'http://localhost');
@@ -166,7 +185,7 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
         return send(res, 200, out);
       }
 
-      if ((m = /^\/consents\/([^/]+)\/(document|fhir|countersignature)$/.exec(path))) {
+      if ((m = /^\/consents\/([^/]+)\/(document|fhir|countersignature|pdf\/info|pdf)$/.exec(path))) {
         const hit = consentList().find((x) => x.c.id === decodeURIComponent(m[1]));
         if (!hit) return problem(res, 404, 'Not Found', `Consent not found: ${m[1]}`);
         const { s, c } = hit;
@@ -176,6 +195,19 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
             patientSignature: c.signature ? { signerName: c.signature.signerName, function: null, format: c.signature.format, imageBase64: c.signature.imageBase64, signedAt: c.signedAt } : null,
             countersignature: c.counter ? { signerName: c.counter.signerName, function: c.counter.function, format: c.counter.format, imageBase64: c.counter.imageBase64, signedAt: c.counter.signedAt } : null,
           });
+        }
+        if (req.method === 'GET' && m[2] === 'pdf/info') {
+          if (workflow(c) !== 'COMPLETE') return problem(res, 409, 'Conflict', 'The PDF is created when patient and informing person have both signed');
+          if (s.patientRef.endsWith('PDFFAIL') && !c.pdf && !s.pdfTried) { s.pdfTried = true; return problem(res, 500, 'Internal Server Error', 'boom'); }
+          const p = ensurePdf(c);
+          return send(res, 200, { consentId: c.id, sha256: p.sha256, sealed: p.sealed, sealDescription: 'not sealed (no certificate configured)', createdAt: p.createdAt, size: p.bytes.length });
+        }
+        if (req.method === 'GET' && m[2] === 'pdf') {
+          if (workflow(c) !== 'COMPLETE') return problem(res, 409, 'Conflict', 'The PDF is created when patient and informing person have both signed');
+          if (s.patientRef.endsWith('PDFFAIL') && !c.pdf && !s.pdfTried) { s.pdfTried = true; return problem(res, 500, 'Internal Server Error', 'boom'); }
+          const p = ensurePdf(c);
+          res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="Einwilligung-${c.id.slice(0, 8)}.pdf"`, 'X-Document-SHA256': p.sha256 });
+          return res.end(p.bytes);
         }
         if (req.method === 'GET' && m[2] === 'fhir') {
           if (!/fhir\+json|\*\/\*/.test(req.headers.accept ?? '*/*')) return problem(res, 406, 'Not Acceptable', 'Only application/fhir+json');
@@ -202,8 +234,17 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
           if (p.length) return problem(res, 422, 'Unprocessable Content', 'The submission is not complete or not valid', p);
           c.counter = { key: body.idempotencyKey, signerName: body.signerName.trim(), function: body.function.trim(), format: body.format, imageBase64: body.imageBase64, signedAt: body.signedAt };
           log.countersigns.push(body);
+          if (!s.patientRef.endsWith('PDFFAIL')) ensurePdf(c); // PDFFAIL: the PDF is created later, on request
           return send(res, 201, { consentId: c.id, workflowState: 'COMPLETE', replay: false });
         }
+      }
+
+      if (req.method === 'POST' && path === '/documents/verify') {
+        const file = filePart(buf, req.headers['content-type']);
+        if (!file || file.length === 0) return problem(res, 400, 'Bad Request', 'No file was sent');
+        const hash = sha256(file);
+        const hit = consentList().find((x) => x.c.pdf?.sha256 === hash);
+        return send(res, 200, { known: Boolean(hit), sha256: hash, consentId: hit?.c.id ?? null, createdAt: hit?.c.pdf.createdAt ?? null, sealed: hit?.c.pdf.sealed ?? false });
       }
 
       if (req.method === 'GET' && path === '/sessions') {

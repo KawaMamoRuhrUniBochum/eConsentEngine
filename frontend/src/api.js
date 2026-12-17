@@ -29,16 +29,18 @@ export function kindForStatus(status) {
   return 'http';
 }
 
+const isForm = (b) => typeof FormData !== 'undefined' && b instanceof FormData;
+
 export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
   async function request(method, path, body, accept = 'application/json') {
     let res;
     try {
       res = await fetchImpl(baseUrl + path, {
         method,
-        headers: body === undefined
+        headers: body === undefined || isForm(body)
           ? { Accept: accept }
           : { Accept: accept, 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : isForm(body) ? body : JSON.stringify(body),
       });
     } catch (e) {
       throw new ApiError({ kind: 'network', detail: String(e?.message ?? e) });
@@ -81,6 +83,16 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
       (await request('POST', `/consents/${encodeURIComponent(consentId)}/countersignature`, body)).data,
     /** The FHIR Consent as an object. */
     getFhir: async (consentId) => (await request('GET', `/consents/${encodeURIComponent(consentId)}/fhir`, undefined, 'application/fhir+json, application/json')).data,
+    /** {sha256, sealed, sealDescription, createdAt, size}. Creates the PDF on the first call; 409 while a signature is missing. */
+    getPdfInfo: async (consentId) => (await request('GET', `/consents/${encodeURIComponent(consentId)}/pdf/info`)).data,
+    /** Address of the PDF itself, for a download link. */
+    pdfUrl: (consentId) => `${baseUrl}/consents/${encodeURIComponent(consentId)}/pdf`,
+    /** Is this exact file a PDF this system created? Resolves with {known, sha256, consentId, createdAt, sealed}. */
+    verifyPdf: async (file) => {
+      const form = new FormData();
+      form.append('file', file);
+      return (await request('POST', '/documents/verify', form)).data;
+    },
     listSessions: async () => (await request('GET', '/sessions')).data ?? [],
     cancelSession: async (sessionId) => (await request('POST', `/sessions/${encodeURIComponent(sessionId)}/cancel`)).data,
     /** Resolves with {consentId, status, replay}. 201 and 200 (replay) are both success. */

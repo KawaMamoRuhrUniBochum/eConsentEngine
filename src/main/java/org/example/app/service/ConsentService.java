@@ -52,11 +52,20 @@ public class ConsentService {
     private final FormVersionStore formVersions;
     private final Clock clock;
 
+    private final ConsentPdfService pdfs;
+
     public ConsentService(ConsentStore consents, SessionStore sessions, FormVersionStore formVersions, Clock clock) {
+        this(consents, sessions, formVersions, clock, null);
+    }
+
+    /** @param pdfs creates the PDF once a consent is complete; null for none */
+    public ConsentService(ConsentStore consents, SessionStore sessions, FormVersionStore formVersions, Clock clock,
+                          ConsentPdfService pdfs) {
         this.consents = consents;
         this.sessions = sessions;
         this.formVersions = formVersions;
         this.clock = clock;
+        this.pdfs = pdfs;
     }
 
     /**
@@ -112,6 +121,7 @@ public class ConsentService {
                 .orElseThrow(() -> new NotFoundException("Consent not found: " + consentId));
         if (after.getCountersignature() != cs) return resolveExisting(after, after.getCountersignature(), cmd); // lost a race
         logger.info("Consent {} countersigned by {} ({})", consentId, cs.getSignerName(), cs.getFunction());
+        if (pdfs != null) pdfs.tryEnsure(consentId); // the countersignature is saved even if the PDF fails
         return new CountersignOutcome(after, false);
     }
 

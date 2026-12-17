@@ -12,8 +12,11 @@ export function routeOf(hash) {
   if (/^#\/consents\/?(\?.*)?$/.test(h)) return { name: 'consents' };
   if (/^#\/sessions\/?$/.test(h)) return { name: 'sessions' };
   if (/^#\/settings\/?$/.test(h)) return { name: 'settings' };
+  if (/^#\/verify\/?$/.test(h)) return { name: 'verify' };
   return { name: 'start' };
 }
+
+export const hashShort = (h) => (h ? `${h.slice(0, 16)} … ${h.slice(-8)}` : '—');
 
 export const FUNCTIONS = ['Ärztin', 'Arzt', 'Studienpersonal', 'Pflegekraft'];
 export const OTHER = '__other__';

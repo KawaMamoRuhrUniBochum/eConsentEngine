@@ -95,4 +95,20 @@ describe('createApi', () => {
     expect((await api.getFhir('c1')).resourceType).toBe('Consent');
     expect(calls[0].init.headers.Accept).toContain('application/fhir+json');
   });
+
+  it('verifyPdf sends the file as multipart without a JSON content type', async () => {
+    const calls = [];
+    const api = createApi('http://x', async (url, init) => { calls.push({ url, init }); return reply(200, { known: true, sha256: 'ab' })(); });
+    const r = await api.verifyPdf(new Blob(['%PDF-x'], { type: 'application/pdf' }));
+    expect(r.known).toBe(true);
+    expect(calls[0].url).toBe('http://x/documents/verify');
+    expect(calls[0].init.body).toBeInstanceOf(FormData);
+    expect(calls[0].init.headers['Content-Type']).toBeUndefined();
+  });
+
+  it('getPdfInfo and pdfUrl address the consent', async () => {
+    const api = createApi('http://x', async (url) => reply(200, { sha256: 'ab', url })());
+    expect((await api.getPdfInfo('c/1')).url).toBe('http://x/consents/c%2F1/pdf/info');
+    expect(api.pdfUrl('c/1')).toBe('http://x/consents/c%2F1/pdf');
+  });
 });

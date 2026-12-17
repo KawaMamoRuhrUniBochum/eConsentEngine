@@ -13,3 +13,9 @@ econsent:
   session-ttl-minutes: 60
   bootstrap:
     enabled: true
+  # Electronic seal for the PDFs (PAdES). Without a keystore the PDFs are created but NOT sealed.
+  # seal:
+  #   keystore: C:/econsent/seal.p12     # PKCS#12 file with the institution's certificate and key
+  #   password: ${SEAL_PASSWORD}         # keep the password out of the file, use an environment variable
+  #   alias:                              # optional, default: first key
+  #   tsa-url: https://...                # optional RFC 3161 time stamp server (makes the seal PAdES-B-T)

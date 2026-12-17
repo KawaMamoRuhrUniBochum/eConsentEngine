@@ -1,8 +1,35 @@
 import { useState } from 'react';
 import Html from './Html.jsx';
 import { Chip, ErrorPanel, PageTitle, SignatureImage } from './Common.jsx';
-import { describeStaffError, formatDateTime, workflowInfo } from './staff.js';
+import { describeStaffError, formatDateTime, hashShort, workflowInfo } from './staff.js';
 import { useLoad } from './useLoad.js';
+
+/** The PDF of a complete consent: download, hash, seal. */
+function PdfPanel({ api, id }) {
+  const { data: info, error, reload } = useLoad(() => api.getPdfInfo(id), [id]);
+  if (error) {
+    return (
+      <div className="panel error" data-testid="pdf-error">
+        <p>Das PDF konnte nicht erstellt werden. Die Einwilligung und beide Unterschriften sind gespeichert.</p>
+        <button type="button" className="btn" onClick={() => reload()}>Erneut versuchen</button>
+      </div>
+    );
+  }
+  if (!info) return <p role="status" className="muted">PDF wird erstellt …</p>;
+  return (
+    <div className="panel" data-testid="pdf-panel">
+      <h2>PDF-Dokument</h2>
+      <p>
+        <a className="btn primary" href={api.pdfUrl(id)} download data-testid="pdf-download">PDF herunterladen</a>
+      </p>
+      <p>{info.sealed ? <Chip tone="ok">Mit elektronischem Siegel</Chip> : <Chip tone="wait">Ohne elektronisches Siegel</Chip>}
+        {' '}<span className="muted">{info.sealDescription}</span></p>
+      <p className="muted">Erstellt am {formatDateTime(info.createdAt)} · {Math.max(1, Math.round(info.size / 1024))} KB</p>
+      <p className="muted">SHA-256: <code className="link" title={info.sha256} data-testid="pdf-hash">{hashShort(info.sha256)}</code>
+        {' '}<button type="button" className="btn link" onClick={() => navigator.clipboard?.writeText(info.sha256)}>Hash kopieren</button></p>
+    </div>
+  );
+}
 
 function SignatureBox({ title, sig, who, children }) {
   return (
@@ -60,6 +87,7 @@ export default function ConsentDetail({ api, id }) {
         {c.workflowState === 'AWAITING_COUNTERSIGNATURE' && (
           <p className="muted">Eine Kopie sollte erst gedruckt werden, wenn beide Unterschriften vorliegen.</p>
         )}
+        {c.workflowState === 'COMPLETE' && <PdfPanel api={api} id={c.id} />}
         <ErrorPanel info={fhirError} />
         {fhir && <pre className="fhir" data-testid="fhir">{fhir}</pre>}
       </div>

@@ -50,4 +50,8 @@ public final class Dtos {
 
     public record SessionSummaryDto(String sessionId, String patientRef, String patientName, String templateKey,
                                     Instant createdAt, Instant expiresAt, String state, String consentId) { }
+
+    public record PdfInfoDto(String consentId, String sha256, boolean sealed, String sealDescription, Instant createdAt, int size) { }
+
+    public record VerifyResultDto(boolean known, String sha256, String consentId, Instant createdAt, boolean sealed) { }
 }

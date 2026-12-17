@@ -4,10 +4,14 @@ import org.example.app.domain.ConsentSession;
 import org.example.app.domain.Countersignature;
 import org.example.app.domain.StoredConsent;
 import org.example.app.domain.WorkflowState;
+import org.example.app.domain.ConsentPdf;
+import org.example.app.service.ConsentPdfService;
 import org.example.app.service.ConsentService;
 import org.example.app.service.ConsentService.ConsentView;
 import org.example.app.service.NotFoundException;
 import org.example.consent.submission.SignaturePayload;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -20,8 +24,12 @@ import java.util.List;
 public class ConsentController {
 
     private final ConsentService consents;
+    private final ConsentPdfService pdfs;
 
-    public ConsentController(ConsentService consents) { this.consents = consents; }
+    public ConsentController(ConsentService consents, ConsentPdfService pdfs) {
+        this.consents = consents;
+        this.pdfs = pdfs;
+    }
 
     /** Newest first. state: AWAITING_COUNTERSIGNATURE, COMPLETE or NEEDS_ATTENTION. q: patient reference, name or id. */
     @GetMapping("/consents")
@@ -61,6 +69,27 @@ public class ConsentController {
                 b.idempotencyKey(), b.signerName(), b.function(), b.format(), b.imageBase64(), b.signedAt()));
         var dto = new Dtos.CountersignResultDto(id, o.consent().getWorkflowState(), o.replay());
         return ResponseEntity.status(o.replay() ? HttpStatus.OK : HttpStatus.CREATED).body(dto);
+    }
+
+    /** Hash and seal status of the PDF. Creates the PDF on the first call; 409 while a signature is missing. */
+    @GetMapping("/consents/{id}/pdf/info")
+    public Dtos.PdfInfoDto pdfInfo(@PathVariable("id") String id) {
+        consents.get(id); // 404 for an unknown consent
+        ConsentPdf p = pdfs.ensure(id);
+        return new Dtos.PdfInfoDto(p.getConsentId(), p.getSha256(), p.isSealed(), p.getSealDescription(), p.getCreatedAt(), p.getSize());
+    }
+
+    /** The PDF of a complete consent, the same bytes every time. */
+    @GetMapping(value = "/consents/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> pdf(@PathVariable("id") String id) {
+        consents.get(id);
+        ConsentPdf p = pdfs.ensure(id);
+        String name = "Einwilligung-" + id.substring(0, Math.min(8, id.length())) + ".pdf";
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString())
+                .header("X-Document-SHA256", p.getSha256())
+                .body(p.getBytes());
     }
 
     /** The FHIR Consent itself. */

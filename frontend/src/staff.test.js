@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCountersign, countersignReady, describeStaffError, formatDateTime, functionChoice, routeOf, workflowInfo,
+  buildCountersign, countersignReady, describeStaffError, formatDateTime, functionChoice, hashShort, routeOf, workflowInfo,
 } from './staff.js';
 import { createCountersignMemory, staffProfile } from './storage.js';
 
@@ -21,6 +21,7 @@ describe('routeOf', () => {
     expect(routeOf('#/consents/c1/countersign')).toEqual({ name: 'countersign', id: 'c1' });
     expect(routeOf('#/sessions')).toEqual({ name: 'sessions' });
     expect(routeOf('#/settings')).toEqual({ name: 'settings' });
+    expect(routeOf('#/verify')).toEqual({ name: 'verify' });
   });
   it('an unknown hash falls back to the start page', () => {
     expect(routeOf('#/nonsense/x')).toEqual({ name: 'start' });
@@ -49,6 +50,10 @@ describe('helpers', () => {
   it('builds the request', () => {
     expect(buildCountersign({ name: ' Dr. A ', fn: ' Arzt ', signatureBase64: 'AAA', signedAt: 't', idempotencyKey: 'k' }))
       .toEqual({ idempotencyKey: 'k', signerName: 'Dr. A', function: 'Arzt', format: 'image/png', imageBase64: 'AAA', signedAt: 't' });
+  });
+  it('hash is shortened for display, empty stays a dash', () => {
+    expect(hashShort('')).toBe('—');
+    expect(hashShort('a'.repeat(64))).toBe('aaaaaaaaaaaaaaaa … aaaaaaaa');
   });
   it('dates', () => {
     expect(formatDateTime(null)).toBe('—');

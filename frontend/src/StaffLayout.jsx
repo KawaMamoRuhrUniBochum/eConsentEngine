@@ -4,6 +4,7 @@ const LINKS = [
   { href: '#/', name: 'start', label: 'Neue Einwilligung' },
   { href: '#/consents', name: 'consents', label: 'Einwilligungen', badge: true },
   { href: '#/sessions', name: 'sessions', label: 'Offene Sitzungen' },
+  { href: '#/verify', name: 'verify', label: 'PDF prüfen' },
   { href: '#/settings', name: 'settings', label: 'Einstellungen' },
 ];
 

@@ -31,6 +31,8 @@ see the header of `mock/server.mjs`.
 - **Gegenzeichnung**: the person who explained the consent enters name and function and signs. Right after the patient
   the tablet shows "Bitte geben Sie das Gerät an das Personal zurück" with a link to this page; it can also be done later
   from the list or detail page, on any device. Name and function are prefilled from **Einstellungen**.
+- **PDF**: a complete consent has a PDF (download, SHA-256, seal status) on its detail page.
+- **PDF prüfen**: upload a PDF; the system says whether these exact bytes are a document it created. See `docs/pdf-and-seal.md`.
 - **Offene Sitzungen**: sessions that were started but not submitted; open again on this tablet, copy the link or cancel.
 
 **Patient** (`#/s/<sessionId>`, no menu): reads, answers every question Ja/Nein, checks the answers, writes name and signature.

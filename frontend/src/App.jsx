@@ -9,6 +9,7 @@ import SessionList from './SessionList.jsx';
 import Settings from './Settings.jsx';
 import StaffLayout from './StaffLayout.jsx';
 import StaffStart from './StaffStart.jsx';
+import VerifyPdf from './VerifyPdf.jsx';
 import { routeOf } from './staff.js';
 
 const api = createApi(API_BASE);
@@ -21,6 +22,7 @@ function Page({ route }) {
     case 'consent': return <ConsentDetail key={route.id} api={api} id={route.id} />;
     case 'countersign': return <Countersign key={route.id} api={api} id={route.id} />;
     case 'sessions': return <SessionList api={api} />;
+    case 'verify': return <VerifyPdf api={api} />;
     case 'settings': return <Settings apiBase={API_BASE} />;
     default: return <StaffStart api={api} apiBase={API_BASE} />;
   }
