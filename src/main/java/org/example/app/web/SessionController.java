@@ -38,4 +38,19 @@ public class SessionController {
         var dto = new Dtos.SubmissionResultDto(o.consent().getId(), o.consent().getStatus(), o.replay());
         return ResponseEntity.status(o.replay() ? HttpStatus.OK : HttpStatus.CREATED).body(dto);
     }
+
+    /** Newest first, for the staff list of open and finished sessions. */
+    @GetMapping("/sessions")
+    public java.util.List<Dtos.SessionSummaryDto> list() {
+        return sessions.listSessions().stream().map(s -> new Dtos.SessionSummaryDto(s.getId(), s.getPatientRef(),
+                s.getPatientName(), sessions.templateKeyOf(s), s.getCreatedAt(), s.getExpiresAt(),
+                sessions.stateOf(s).name(), sessions.consentIdOf(s).orElse(null))).toList();
+    }
+
+    @PostMapping("/sessions/{id}/cancel")
+    public Dtos.SessionSummaryDto cancel(@PathVariable("id") String id) {
+        ConsentSession s = sessions.cancel(id);
+        return new Dtos.SessionSummaryDto(s.getId(), s.getPatientRef(), s.getPatientName(), sessions.templateKeyOf(s),
+                s.getCreatedAt(), s.getExpiresAt(), sessions.stateOf(s).name(), sessions.consentIdOf(s).orElse(null));
+    }
 }

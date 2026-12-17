@@ -71,3 +71,28 @@ export const staffMemory = {
   load: () => read('staff') ?? {},
   save: (v) => write('staff', v),
 };
+
+/** Who is working on this device: the default for the countersignature (name and function). */
+export const staffProfile = {
+  load: () => {
+    const v = read('staffProfile') ?? {};
+    return { name: typeof v.name === 'string' ? v.name : '', function: typeof v.function === 'string' ? v.function : '' };
+  },
+  save: (v) => write('staffProfile', { name: v.name ?? '', function: v.function ?? '' }),
+};
+
+/** Key and signing time of the countersign attempt of one consent: created once, reused by every retry. */
+export function createCountersignMemory(consentId, store = backend(), now = () => new Date(), makeKey = newKey) {
+  const k = `countersign.${consentId}`;
+  return {
+    attempt() {
+      let a = read(k, store);
+      if (!a || !a.idempotencyKey || !a.signedAt) {
+        a = { idempotencyKey: makeKey(), signedAt: now().toISOString() };
+        write(k, a, store);
+      }
+      return a;
+    },
+    reset: () => remove(k, store),
+  };
+}

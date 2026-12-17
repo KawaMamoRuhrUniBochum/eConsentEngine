@@ -60,4 +60,39 @@ describe('createApi', () => {
     expect(e.kind).toBe('server');
     expect(e.problems).toEqual([]);
   });
+
+  it('listConsents builds the query and skips empty filters', async () => {
+    const urls = [];
+    const api = createApi('http://x', async (url) => { urls.push(url); return reply(200, [])(); });
+    await api.listConsents({});
+    await api.listConsents({ state: 'COMPLETE', q: ' Max M ', limit: 50 });
+    expect(urls[0]).toBe('http://x/consents');
+    expect(urls[1]).toBe('http://x/consents?state=COMPLETE&q=Max+M&limit=50');
+  });
+
+  it('countersign posts to the consent and getDocument escapes the id', async () => {
+    const calls = [];
+    const api = createApi('http://x', async (url, init) => { calls.push({ url, init }); return reply(201, { consentId: 'c/1', workflowState: 'COMPLETE', replay: false })(); });
+    const r = await api.countersign('c/1', { idempotencyKey: 'k' });
+    expect(r.workflowState).toBe('COMPLETE');
+    expect(calls[0].url).toBe('http://x/consents/c%2F1/countersignature');
+    expect(calls[0].init.method).toBe('POST');
+    await api.getDocument('c/1');
+    expect(calls[1].url).toBe('http://x/consents/c%2F1/document');
+  });
+
+  it('cancelSession posts without a body', async () => {
+    const calls = [];
+    const api = createApi('http://x', async (url, init) => { calls.push({ url, init }); return reply(200, { state: 'CANCELLED' })(); });
+    await api.cancelSession('s1');
+    expect(calls[0].url).toBe('http://x/sessions/s1/cancel');
+    expect(calls[0].init.body).toBeUndefined();
+  });
+
+  it('getFhir asks for application/fhir+json, which is all the endpoint produces', async () => {
+    const calls = [];
+    const api = createApi('http://x', async (url, init) => { calls.push({ url, init }); return reply(200, { resourceType: 'Consent' })(); });
+    expect((await api.getFhir('c1')).resourceType).toBe('Consent');
+    expect(calls[0].init.headers.Accept).toContain('application/fhir+json');
+  });
 });

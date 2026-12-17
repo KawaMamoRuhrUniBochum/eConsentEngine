@@ -25,10 +25,20 @@ public final class StoredConsent {
     private final TabletSubmission submission;
     private final Instant signedAt;
     private final Instant createdAt;
+    private final String narrativeHtml;
+    private final Countersignature countersignature;
 
     public StoredConsent(String id, String sessionId, String formVersionId, String idempotencyKey,
                          ConsentStatus status, String consentJson, String textHash, List<String> messages,
                          TabletSubmission submission, Instant signedAt, Instant createdAt) {
+        this(id, sessionId, formVersionId, idempotencyKey, status, consentJson, textHash, messages,
+                submission, signedAt, createdAt, null, null);
+    }
+
+    public StoredConsent(String id, String sessionId, String formVersionId, String idempotencyKey,
+                         ConsentStatus status, String consentJson, String textHash, List<String> messages,
+                         TabletSubmission submission, Instant signedAt, Instant createdAt,
+                         String narrativeHtml, Countersignature countersignature) {
         this.id = id;
         this.sessionId = sessionId;
         this.formVersionId = formVersionId;
@@ -40,6 +50,24 @@ public final class StoredConsent {
         this.submission = submission;
         this.signedAt = signedAt;
         this.createdAt = createdAt;
+        this.narrativeHtml = narrativeHtml;
+        this.countersignature = countersignature;
+    }
+
+    /** A copy with the countersignature set. The consent itself is not changed. */
+    public StoredConsent withCountersignature(Countersignature cs) {
+        return new StoredConsent(id, sessionId, formVersionId, idempotencyKey, status, consentJson, textHash,
+                messages, submission, signedAt, createdAt, narrativeHtml, cs);
+    }
+
+    /** The text that was signed (Consent.text.div), null when the Consent could not be built. */
+    public String getNarrativeHtml() { return narrativeHtml; }
+    /** Null until the informing person has signed. */
+    public Countersignature getCountersignature() { return countersignature; }
+
+    public WorkflowState getWorkflowState() {
+        if (status != ConsentStatus.READY) return WorkflowState.NEEDS_ATTENTION;
+        return countersignature == null ? WorkflowState.AWAITING_COUNTERSIGNATURE : WorkflowState.COMPLETE;
     }
 
     public String getId() { return id; }

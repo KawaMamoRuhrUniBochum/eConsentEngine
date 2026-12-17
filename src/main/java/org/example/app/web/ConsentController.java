@@ -1,35 +1,85 @@
 package org.example.app.web;
 
+import org.example.app.domain.ConsentSession;
+import org.example.app.domain.Countersignature;
 import org.example.app.domain.StoredConsent;
+import org.example.app.domain.WorkflowState;
+import org.example.app.service.ConsentService;
+import org.example.app.service.ConsentService.ConsentView;
 import org.example.app.service.NotFoundException;
-import org.example.app.service.SessionService;
+import org.example.consent.submission.SignaturePayload;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Base64;
+import java.util.List;
 
 @RestController
 public class ConsentController {
 
-    private final SessionService sessions;
+    private final ConsentService consents;
 
-    public ConsentController(SessionService sessions) { this.sessions = sessions; }
+    public ConsentController(ConsentService consents) { this.consents = consents; }
+
+    /** Newest first. state: AWAITING_COUNTERSIGNATURE, COMPLETE or NEEDS_ATTENTION. q: patient reference, name or id. */
+    @GetMapping("/consents")
+    public List<Dtos.ConsentSummaryDto> list(@RequestParam(name = "state", required = false) WorkflowState state,
+                                             @RequestParam(name = "q", required = false) String q,
+                                             @RequestParam(name = "limit", defaultValue = "200") int limit) {
+        return consents.list(state, q, limit).stream().map(ConsentController::summary).toList();
+    }
 
     @GetMapping("/consents/{id}")
     public Dtos.ConsentDto get(@PathVariable("id") String id) {
-        StoredConsent c = sessions.getConsent(id);
+        StoredConsent c = consents.get(id).consent();
         return new Dtos.ConsentDto(c.getId(), c.getSessionId(), c.getFormVersionId(), c.getStatus(), c.getMessages(),
                 c.getTextHash(), c.getSignedAt(), c.getCreatedAt());
     }
 
+    /** The signed text and both signatures, for the detail page and the printed copy. */
+    @GetMapping("/consents/{id}/document")
+    public Dtos.ConsentDocumentDto document(@PathVariable("id") String id) {
+        ConsentView v = consents.get(id);
+        StoredConsent c = v.consent();
+        SignaturePayload ps = c.getSubmission() == null ? null : c.getSubmission().getSignature();
+        Dtos.SignatureDto patient = ps == null ? null
+                : new Dtos.SignatureDto(ps.getSignerName(), null, ps.getFormat(), ps.getImageBase64(), c.getSignedAt());
+        Countersignature cs = c.getCountersignature();
+        Dtos.SignatureDto counter = cs == null ? null
+                : new Dtos.SignatureDto(cs.getSignerName(), cs.getFunction(), cs.getFormat(),
+                        Base64.getEncoder().encodeToString(cs.getImageData()), cs.getSignedAt());
+        return new Dtos.ConsentDocumentDto(summary(v), c.getMessages(), c.getTextHash(), c.getNarrativeHtml(), patient, counter);
+    }
+
+    /** The informing person signs. 201 when stored, 200 when the same idempotency key was used before. */
+    @PostMapping("/consents/{id}/countersignature")
+    public ResponseEntity<Dtos.CountersignResultDto> countersign(@PathVariable("id") String id,
+                                                                 @RequestBody Dtos.CountersignRequest b) {
+        ConsentService.CountersignOutcome o = consents.countersign(id, new ConsentService.CountersignCommand(
+                b.idempotencyKey(), b.signerName(), b.function(), b.format(), b.imageBase64(), b.signedAt()));
+        var dto = new Dtos.CountersignResultDto(id, o.consent().getWorkflowState(), o.replay());
+        return ResponseEntity.status(o.replay() ? HttpStatus.OK : HttpStatus.CREATED).body(dto);
+    }
+
     /** The FHIR Consent itself. */
-    @GetMapping(value = "/consents/{id}/fhir", produces = "application/fhir+json")
+    @GetMapping(value = "/consents/{id}/fhir", produces = {"application/fhir+json", "application/json"})
     public ResponseEntity<String> fhir(@PathVariable("id") String id) {
-        StoredConsent c = sessions.getConsent(id);
+        StoredConsent c = consents.get(id).consent();
         if (c.getConsentJson() == null) {
             throw new NotFoundException("No FHIR Consent for " + id + " (status " + c.getStatus() + ")");
         }
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/fhir+json")).body(c.getConsentJson());
+    }
+
+    private static Dtos.ConsentSummaryDto summary(ConsentView v) {
+        StoredConsent c = v.consent();
+        ConsentSession s = v.session();
+        Countersignature cs = c.getCountersignature();
+        return new Dtos.ConsentSummaryDto(c.getId(), c.getSessionId(),
+                s == null ? null : s.getPatientRef(), s == null ? null : s.getPatientName(),
+                s == null ? null : s.getInstitutionName(), v.templateKey(), c.getStatus(), c.getWorkflowState(),
+                c.getSignedAt(), cs == null ? null : cs.getSignedAt(), cs == null ? null : cs.getSignerName());
     }
 }

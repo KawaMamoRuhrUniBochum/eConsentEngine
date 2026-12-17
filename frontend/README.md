@@ -15,16 +15,28 @@ The backend must run on `http://localhost:8080` (change with `VITE_API_BASE` in 
 The page has to be opened on **http://localhost:5173**, because `CorsConfig` in the backend only allows that origin.
 
 No backend at hand? `npm run mock` starts a stand-in API with the same paths, status codes and problem codes
-(real 1.7.b form text). Patient references ending in `EXPIRED`, `EVIL`, `FLAKY` or `DOWN` provoke failures,
+(real 1.7.b form text). Patient references ending in `EXPIRED`, `EVIL`, `FLAKY`, `DOWN`, `ATTN` or `CSOUT` provoke failures,
 see the header of `mock/server.mjs`.
 
 ## Use
 
-1. Staff open `http://localhost:5173/`, pick the form version, enter the patient reference, institution and
-   (optionally) the patient's name, press "Sitzung starten", then "Auf diesem Tablet öffnen".
-   The patient link has the form `http://localhost:5173/#/s/<sessionId>`.
-2. The patient reads the sections, answers every question Ja/Nein, checks the answers, writes name and signature.
-3. The app sends one `POST /sessions/{id}/submission` with an idempotency key.
+**Staff** (top menu, shown on every staff page):
+
+- **Neue Einwilligung**: pick the form version, enter patient reference, institution and (optionally) the patient's name,
+  "Sitzung starten", then "Auf diesem Tablet öffnen" (or copy the link `http://localhost:5173/#/s/<sessionId>`).
+- **Einwilligungen**: all consents, newest first, with filter (waiting for countersignature / complete / error) and search
+  (name, patient reference, number). The menu shows how many wait for the countersignature. Refreshes every 30 seconds.
+- **Einwilligung öffnen**: the signed text, both signatures, a print copy for the patient (browser print, menu and buttons
+  are hidden) and the FHIR resource.
+- **Gegenzeichnung**: the person who explained the consent enters name and function and signs. Right after the patient
+  the tablet shows "Bitte geben Sie das Gerät an das Personal zurück" with a link to this page; it can also be done later
+  from the list or detail page, on any device. Name and function are prefilled from **Einstellungen**.
+- **Offene Sitzungen**: sessions that were started but not submitted; open again on this tablet, copy the link or cancel.
+
+**Patient** (`#/s/<sessionId>`, no menu): reads, answers every question Ja/Nein, checks the answers, writes name and signature.
+The app sends one `POST /sessions/{id}/submission` with an idempotency key.
+
+A consent counts as complete (and is only then meant for delivery to the target server) when both signatures are there.
 
 ## What it guarantees
 
@@ -40,7 +52,7 @@ see the header of `mock/server.mjs`.
 ## Tests
 
 ```bash
-npm test             # logic: answer rules, API client, storage, signature geometry
+npm test             # logic: answer rules, API client, storage, signature geometry, routes, staff helpers
 ```
 
 Not covered by `npm test`: the screens. They were driven in Chromium against the mock (full flow, reload, lost response,
@@ -50,4 +62,5 @@ Not covered by `npm test`: the screens. They were driven in Chromium against the
 
 - No staff login: anyone who can reach the page can start a session. The backend listens on 127.0.0.1 only.
 - German only (all texts are in `src/strings.js` and the components).
-- Staff cannot see consent status or upload templates here; use Swagger (`/swagger-ui.html`) for that.
+- Templates cannot be uploaded here; use Swagger (`/swagger-ui.html`, `POST /form-versions`).
+- The patient page links to the countersignature page, and the staff pages show patient names: without a login, anyone who can reach the page can read them. Do not expose the server beyond 127.0.0.1 before a login exists.

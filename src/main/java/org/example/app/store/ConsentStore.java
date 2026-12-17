@@ -17,4 +17,15 @@ public interface ConsentStore {
     Optional<StoredConsent> find(String id);
 
     Optional<StoredConsent> findBySession(String sessionId);
+
+    /** All consents, in no particular order. */
+    java.util.List<StoredConsent> findAll();
+
+    /**
+     * Sets the countersignature unless there is one already. Atomic.
+     *
+     * @return the consent as stored afterwards: the one with the new countersignature, or, when another
+     *         countersignature was there first, that one unchanged. Empty if the consent does not exist.
+     */
+    Optional<StoredConsent> attachCountersignature(String consentId, org.example.app.domain.Countersignature cs);
 }

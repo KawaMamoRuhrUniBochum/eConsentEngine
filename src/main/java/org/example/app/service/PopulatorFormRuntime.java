@@ -97,7 +97,7 @@ public class PopulatorFormRuntime implements FormRuntime {
         IParser parser = fhirContext.newJsonParser();
         String json = parser.encodeResourceToString(consent);
         String text = consent.hasText() ? consent.getText().getDivAsString() : "";
-        return new AssembledConsent(json, sha256(text), valid, messages);
+        return new AssembledConsent(json, sha256(text), valid, messages, text.isEmpty() ? null : text);
     }
 
     /**

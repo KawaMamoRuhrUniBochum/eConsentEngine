@@ -7,4 +7,6 @@ import java.util.Optional;
 public interface SessionStore {
     void save(ConsentSession session);
     Optional<ConsentSession> find(String id);
+
+    java.util.List<ConsentSession> findAll();
 }

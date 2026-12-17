@@ -178,6 +178,12 @@ export default function PatientFlow({ sessionId, api }) {
           {heading(t.thanks)}
           <p>{ok ? t.thanksLead : t.thanksCheck}</p>
           <p className="muted">{t.copyHint}</p>
+          {ok && result?.consentId && (
+            <div className="handover" data-testid="handover">
+              <p><strong>Bitte geben Sie das Gerät jetzt an das Personal zurück.</strong></p>
+              <a className="btn small" href={`#/consents/${encodeURIComponent(result.consentId)}/countersign`} data-testid="handover-link">Nur für Personal: Gegenzeichnung</a>
+            </div>
+          )}
           {result?.consentId && <p className="ref" data-testid="reference">Referenz: {result.consentId.slice(0, 8)}</p>}
         </div>
       </main>

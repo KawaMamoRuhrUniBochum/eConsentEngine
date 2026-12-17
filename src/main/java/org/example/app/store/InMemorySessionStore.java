@@ -15,5 +15,8 @@ public class InMemorySessionStore implements SessionStore {
     public void save(ConsentSession session) { byId.put(session.getId(), session); }
 
     @Override
+    public java.util.List<ConsentSession> findAll() { return new java.util.ArrayList<>(byId.values()); }
+
+    @Override
     public Optional<ConsentSession> find(String id) { return Optional.ofNullable(byId.get(id)); }
 }

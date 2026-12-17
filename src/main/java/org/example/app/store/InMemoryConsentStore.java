@@ -22,6 +22,20 @@ public class InMemoryConsentStore implements ConsentStore {
     }
 
     @Override
+    public synchronized Optional<StoredConsent> attachCountersignature(String consentId, org.example.app.domain.Countersignature cs) {
+        StoredConsent existing = byId.get(consentId);
+        if (existing == null) return Optional.empty();
+        if (existing.getCountersignature() != null) return Optional.of(existing);
+        StoredConsent updated = existing.withCountersignature(cs);
+        byId.put(consentId, updated);
+        bySession.put(updated.getSessionId(), updated);
+        return Optional.of(updated);
+    }
+
+    @Override
+    public java.util.List<StoredConsent> findAll() { return new java.util.ArrayList<>(byId.values()); }
+
+    @Override
     public Optional<StoredConsent> find(String id) { return Optional.ofNullable(byId.get(id)); }
 
     @Override

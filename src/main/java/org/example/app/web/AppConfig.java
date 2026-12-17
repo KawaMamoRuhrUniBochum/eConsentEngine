@@ -1,5 +1,6 @@
 package org.example.app.web;
 
+import org.example.app.service.ConsentService;
 import org.example.app.service.FormRuntime;
 import org.example.app.service.FormUploadService;
 import org.example.app.service.FormVersionService;
@@ -51,6 +52,11 @@ public class AppConfig {
                                   @Value("${econsent.session-ttl-minutes:60}") long ttlMinutes) {
         return new SessionService(formVersions, sessions, consents, runtime, new SubmissionMapper(clock), clock,
                 uuids(), Duration.ofMinutes(ttlMinutes));
+    }
+
+    @Bean
+    ConsentService consentService(ConsentStore consents, SessionStore sessions, FormVersionStore formVersions, Clock clock) {
+        return new ConsentService(consents, sessions, formVersions, clock);
     }
 
     private static Supplier<String> uuids() { return () -> UUID.randomUUID().toString(); }

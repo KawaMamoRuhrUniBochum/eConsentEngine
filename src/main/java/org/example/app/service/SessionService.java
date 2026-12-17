@@ -83,6 +83,9 @@ public class SessionService {
         if (session.getStatus() == SessionStatus.SUBMITTED) {
             throw new ConflictException("Session already submitted: " + sessionId);
         }
+        if (session.getStatus() == SessionStatus.CANCELLED) {
+            throw new ConflictException("Session was cancelled: " + sessionId);
+        }
         if (session.isExpiredAt(clock.instant())) {
             throw new SessionExpiredException("Session expired: " + sessionId);
         }
@@ -104,6 +107,9 @@ public class SessionService {
         StoredConsent existing = consents.findBySession(sessionId).orElse(null);
         if (existing != null) return resolveExisting(existing, submission);
 
+        if (session.getStatus() == SessionStatus.CANCELLED) {
+            throw new ConflictException("Session was cancelled: " + sessionId);
+        }
         if (session.isExpiredAt(clock.instant())) {
             throw new SessionExpiredException("Session expired: " + sessionId);
         }
@@ -125,6 +131,47 @@ public class SessionService {
         return new SubmissionOutcome(stored, false);
     }
 
+    /** Where a session stands for the staff list. */
+    public enum SessionState { OPEN, EXPIRED, SUBMITTED, CANCELLED }
+
+    public SessionState stateOf(ConsentSession s) {
+        return switch (s.getStatus()) {
+            case SUBMITTED -> SessionState.SUBMITTED;
+            case CANCELLED -> SessionState.CANCELLED;
+            case OPEN -> s.isExpiredAt(clock.instant()) ? SessionState.EXPIRED : SessionState.OPEN;
+        };
+    }
+
+    /** All sessions, newest first. */
+    public List<ConsentSession> listSessions() {
+        List<ConsentSession> all = new ArrayList<>(sessions.findAll());
+        all.sort((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
+        return all;
+    }
+
+    /**
+     * Staff cancel a session the patient has not submitted. Cancelling twice is fine.
+     * @throws ConflictException the patient has already submitted
+     */
+    public ConsentSession cancel(String sessionId) {
+        ConsentSession s = getSession(sessionId);
+        if (consents.findBySession(sessionId).isPresent() || s.getStatus() == SessionStatus.SUBMITTED) {
+            throw new ConflictException("Session already submitted, it cannot be cancelled: " + sessionId);
+        }
+        s.setStatus(SessionStatus.CANCELLED);
+        sessions.save(s);
+        logger.info("Session {} cancelled", sessionId);
+        return s;
+    }
+
+    public String templateKeyOf(ConsentSession s) {
+        return formVersions.find(s.getFormVersionId()).map(FormVersion::getTemplateKey).orElse(null);
+    }
+
+    public java.util.Optional<String> consentIdOf(ConsentSession s) {
+        return consents.findBySession(s.getId()).map(StoredConsent::getId);
+    }
+
     public StoredConsent getConsent(String consentId) {
         return consents.find(consentId).orElseThrow(() -> new NotFoundException("Consent not found: " + consentId));
     }
@@ -136,11 +183,13 @@ public class SessionService {
         ConsentStatus status;
         String json = null;
         String hash = null;
+        String narrative = null;
         List<String> messages = new ArrayList<>();
         try {
             AssembledConsent assembled = runtime.assemble(version, request);
             json = assembled.getConsentJson();
             hash = assembled.getTextHash();
+            narrative = assembled.getNarrativeHtml();
             messages.addAll(assembled.getMessages());
             status = assembled.isValid() ? ConsentStatus.READY : ConsentStatus.FAILED_VALIDATION;
         } catch (RuntimeException e) {
@@ -150,7 +199,7 @@ public class SessionService {
             status = ConsentStatus.FAILED_BUILD;
         }
         return new StoredConsent(ids.get(), session.getId(), version.getId(), submission.getIdempotencyKey(),
-                status, json, hash, messages, submission, submission.getSignedAt(), clock.instant());
+                status, json, hash, messages, submission, submission.getSignedAt(), clock.instant(), narrative, null);
     }
 
     private SubmissionOutcome resolveExisting(StoredConsent existing, TabletSubmission submission) {

@@ -1,6 +1,7 @@
 package org.example.app.web;
 
 import org.example.app.domain.ConsentStatus;
+import org.example.app.domain.WorkflowState;
 import org.example.app.domain.FormVersionStatus;
 import org.example.consent.form.FormBlock;
 
@@ -29,4 +30,24 @@ public final class Dtos {
 
     public record ConsentDto(String id, String sessionId, String formVersionId, ConsentStatus status,
                       List<String> messages, String textHash, Instant signedAt, Instant createdAt) { }
+
+    public record ConsentSummaryDto(String id, String sessionId, String patientRef, String patientName,
+                                    String institutionName, String templateKey, ConsentStatus status,
+                                    WorkflowState workflowState, Instant signedAt, Instant countersignedAt,
+                                    String countersignerName) { }
+
+    public record SignatureDto(String signerName, String function, String format, String imageBase64, Instant signedAt) { }
+
+    /** Everything needed to show and print the signed consent. */
+    public record ConsentDocumentDto(ConsentSummaryDto consent, List<String> messages, String textHash,
+                                     String narrativeHtml, SignatureDto patientSignature,
+                                     SignatureDto countersignature) { }
+
+    public record CountersignRequest(String idempotencyKey, String signerName, String function, String format,
+                                     String imageBase64, Instant signedAt) { }
+
+    public record CountersignResultDto(String consentId, WorkflowState workflowState, boolean replay) { }
+
+    public record SessionSummaryDto(String sessionId, String patientRef, String patientName, String templateKey,
+                                    Instant createdAt, Instant expiresAt, String state, String consentId) { }
 }

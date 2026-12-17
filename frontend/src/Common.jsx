@@ -1,0 +1,31 @@
+import { useEffect, useRef } from 'react';
+
+export function Chip({ tone, children, testid }) {
+  return <span className={`chip ${tone}`} data-testid={testid}>{children}</span>;
+}
+
+export function ErrorPanel({ info, onRetry }) {
+  if (!info) return null;
+  return (
+    <div className="panel error" role="alert" data-testid="error-panel">
+      <p>{info.text}</p>
+      {info.items?.length > 0 && <ul>{info.items.map((i) => <li key={i}>{i}</li>)}</ul>}
+      {info.retry && onRetry && <button type="button" className="btn" onClick={onRetry}>Erneut versuchen</button>}
+    </div>
+  );
+}
+
+/** A page title that takes the focus when the page appears, so screen readers announce the new page. */
+export function PageTitle({ children, className = '' }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); window.scrollTo(0, 0); }, []);
+  return <h1 ref={ref} tabIndex={-1} className={`page-title ${className}`}>{children}</h1>;
+}
+
+const SAFE_FORMATS = new Set(['image/png', 'image/jpeg']);
+
+/** A stored signature as an image. Other formats are not shown as images. */
+export function SignatureImage({ sig, alt }) {
+  if (!sig?.imageBase64 || !SAFE_FORMATS.has(sig.format)) return <span className="muted">Keine Unterschrift</span>;
+  return <img className="sig-img" alt={alt} src={`data:${sig.format};base64,${sig.imageBase64}`} />;
+}

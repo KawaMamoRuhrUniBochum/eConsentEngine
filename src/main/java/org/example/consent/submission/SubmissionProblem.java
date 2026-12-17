@@ -13,7 +13,9 @@ public final class SubmissionProblem {
         SIGNED_AT_MISSING,
         SIGNED_AT_IN_FUTURE,
         PATIENT_MISSING,
-        ORGANIZATION_MISSING
+        ORGANIZATION_MISSING,
+        SIGNER_FUNCTION_MISSING,
+        SIGNED_BEFORE_PATIENT
     }
 
     private final Code code;

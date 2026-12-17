@@ -30,14 +30,14 @@ export function kindForStatus(status) {
 }
 
 export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
-  async function request(method, path, body) {
+  async function request(method, path, body, accept = 'application/json') {
     let res;
     try {
       res = await fetchImpl(baseUrl + path, {
         method,
         headers: body === undefined
-          ? { Accept: 'application/json' }
-          : { Accept: 'application/json', 'Content-Type': 'application/json' },
+          ? { Accept: accept }
+          : { Accept: accept, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch (e) {
@@ -66,6 +66,23 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
     listFormVersions: async () => (await request('GET', '/form-versions')).data ?? [],
     startSession: async (body) => (await request('POST', '/sessions', body)).data,
     getForm: async (sessionId) => (await request('GET', `/sessions/${encodeURIComponent(sessionId)}/form`)).data,
+    listConsents: async ({ state, q, limit } = {}) => {
+      const p = new URLSearchParams();
+      if (state) p.set('state', state);
+      if (q && q.trim()) p.set('q', q.trim());
+      if (limit) p.set('limit', String(limit));
+      const qs = p.toString();
+      return (await request('GET', '/consents' + (qs ? `?${qs}` : ''))).data ?? [];
+    },
+    /** Summary, signed text (HTML) and both signatures, for the detail page and the printed copy. */
+    getDocument: async (consentId) => (await request('GET', `/consents/${encodeURIComponent(consentId)}/document`)).data,
+    /** Resolves with {consentId, workflowState, replay}. 201 and 200 (replay) are both success. */
+    countersign: async (consentId, body) =>
+      (await request('POST', `/consents/${encodeURIComponent(consentId)}/countersignature`, body)).data,
+    /** The FHIR Consent as an object. */
+    getFhir: async (consentId) => (await request('GET', `/consents/${encodeURIComponent(consentId)}/fhir`, undefined, 'application/fhir+json, application/json')).data,
+    listSessions: async () => (await request('GET', '/sessions')).data ?? [],
+    cancelSession: async (sessionId) => (await request('POST', `/sessions/${encodeURIComponent(sessionId)}/cancel`)).data,
     /** Resolves with {consentId, status, replay}. 201 and 200 (replay) are both success. */
     submit: async (sessionId, submission) =>
       (await request('POST', `/sessions/${encodeURIComponent(sessionId)}/submission`, submission)).data,
