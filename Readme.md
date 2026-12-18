@@ -2,207 +2,353 @@
 
 [![Interactive Walkthrough](https://img.shields.io/badge/Interactive_Walkthrough-Open_Demo-blue?style=for-the-badge)](https://kawamamoruhrinibochum.github.io/eConsentEngine/mii_econsent_engine_step_by_step_walkthrough.html)
 
-**A Java service and library bridging gICS consent templates, session-managed tablet capture APIs, and validated HL7 FHIR R4 `Consent` resources for the German Medical Informatics Initiative (MII).**
+A Java service with a React tablet app that captures patient consent from **gICS exchange-format templates**,
+builds validated **HL7 FHIR R4 `Consent`** resources that conform to the MII profiles, collects the signatures of the
+patient **and** of the person who explained the consent, and produces a **PDF/A with an electronic seal and a SHA-256 hash**
+as proof of what was signed.
 
-## Introduction & Problem Statement
+> **Status:** working prototype. Data is kept **in memory** (lost on restart), there is **no staff login** yet, and
+> **delivery to a FHIR server** is not built. See [Known limits](#known-limits).
 
-In German university hospitals participating in the **Medical Informatics Initiative (MII)**, patient broad consent is authored and managed in **gICS** (Generic Informed Consent Service), presented digitally to patients on clinical tablets via REST APIs, and exchanged across data integration centers (DIZ) as **HL7 FHIR R4 `Consent`** resources conforming to strict MII StructureDefinitions (`mii-pr-consent-einwilligung`).
+---
 
-Translating a gICS export into a profile-conformant FHIR resource involves non-trivial challenges:
+## Contents
 
-* **Version Drift Across Profiles:** MII profile versions (e.g., `v1.0.8` vs. `v2026.0.0` / `v1.1.0`) pin different terminology systems, base profiles (`HL7 Consent` vs. `ConsentManagementConsent`), and slicing discriminators.
+1. [What it does](#what-it-does)
+2. [Requirements](#requirements)
+3. [Quick start](#quick-start)
+4. [Using the system](#using-the-system)
+5. [Configuration](#configuration)
+6. [Electronic seal and PDF](#electronic-seal-and-pdf)
+7. [Form versions: uploading templates and profiles](#form-versions-uploading-templates-and-profiles)
+8. [REST API](#rest-api)
+9. [Status model](#status-model)
+10. [Security notes](#security-notes)
+11. [Tests](#tests)
+12. [Project layout](#project-layout)
+13. [Troubleshooting](#troubleshooting)
+14. [Known limits](#known-limits)
 
-* **Separation of Concerns & Session Security:** Clinical tablets should remain thin presentation clients—free of FHIR rules, composite policy keys, or template placeholder parsing—while session-scoped endpoints bind trusted patient and organization identities on the server.
+---
 
-* **Zero-Trust Atomic Validation:** Patient and organization identifiers must never be trusted from the client payload, omitted questions must never silently default to `deny`, and every validation violation must be surfaced atomically as an RFC 7807 `ProblemDetail` (`HTTP 422`).
+## What it does
 
-The **MII eConsent Engine** solves this by separating consent processing into **FormVersion Management**, **Session-Scoped Form Rendering**, **Zero-Trust Submission Mapping**, and **Profile-Aware FHIR Population, Validation & Persistence**.
-
-## High-Level Architecture
-
-```mermaid
-flowchart LR
-    subgraph Inputs ["1. Configuration & Definitions"]
-        EXCHANGE["gICS Exchange JSON<br/>(Domain, Policies, Modules, Template)"]
-        PROF["MII FHIR Profile<br/>(StructureDefinition Differential)"]
-    end
-
-    subgraph Core ["2. MII eConsent Engine & REST API"]
-        LOAD["ConsentTemplateLoader<br/>& FormVersion Service"]
-        CFG["ConfigurationExtractor<br/>& SnapshotGenerator"]
-        SESS["Session Service<br/>(POST /sessions)"]
-        FORM["FormDefinitionBuilder<br/>(GET /sessions/{id}/form)"]
-        MAP["SubmissionMapper<br/>(POST /sessions/{id}/submission)"]
-        POP["ConsentPopulator<br/>& ProvisionBuilder"]
-        VAL["FhirValidatorService<br/>& Consent Store"]
-    end
-
-    subgraph Runtime ["3. Clinical Runtime & Output"]
-        TAB["Tablet / Swagger Client<br/>(FormDefinition -> TabletSubmission)"]
-        FHIR["Validated HL7 FHIR R4 Consent<br/>(GET /consents/{id})"]
-    end
-
-    EXCHANGE --> LOAD
-    PROF --> CFG
-    LOAD --> CFG
-    LOAD --> SESS
-    SESS --> FORM
-    CFG --> FORM
-    FORM -- "FormDefinition (HTML)" --> TAB
-    TAB -- "TabletSubmission (YES/NO + Sig)" --> MAP
-    SESS -- "SessionContext" --> MAP
-    MAP -- "ConsentRequest" --> POP
-    CFG --> POP
-    POP --> VAL
-    VAL --> FHIR
+```
+ Staff                         Patient (tablet)                 Staff (informing person)
+ ─────                         ────────────────                 ────────────────────────
+ start session for a patient → read text, answer Ja/Nein,    →  countersign: name, function,
+ (form version + patient ref)  check answers, sign               signature
+                                      │                                │
+                                      ▼                                ▼
+                         Consent built + validated (FHIR R4)    state = COMPLETE
+                         stored as READY, "awaiting                     │
+                         countersignature"                              ▼
+                                                           PDF/A created, sealed, SHA-256 stored
 ```
 
-## REST API & Swagger Endpoints
+* **Form versions.** A gICS template plus an MII profile are uploaded and checked (two dry runs); only a version that
+  passes becomes `ACTIVE`. Versions are immutable.
+* **Sessions.** Staff start a time-limited session (default 60 minutes) for a patient. The patient reference comes from staff,
+  never from the tablet.
+* **Patient flow (tablet).** Welcome, questions (mandatory ones must be answered "Ja"), review, name and signature.
+  Answers are kept in the browser against accidental reloads. A lost connection is safe to retry (idempotency key).
+* **Consent.** Built with HAPI FHIR, validated against the MII profile, stored as `READY`
+  (or `FAILED_VALIDATION` / `FAILED_BUILD`, never discarded).
+* **Countersignature.** The person who explained the consent signs with name, function and signature, right after the
+  patient or later from any device.
+* **Staff pages.** Consent list with filters and search, detail page with the signed text and both signatures,
+  open sessions with cancel, PDF check, settings.
+* **PDF.** When both have signed, one PDF/A-2b is created (text, answers, both signatures, times), sealed
+  (PAdES) if a certificate is configured, and its SHA-256 is stored. Any PDF can later be checked against the stored hash.
 
-The service exposes OpenAPI / Swagger UI endpoints to drive the complete consent capture lifecycle:
+## Requirements
 
-| Method | Endpoint | Description |
+| Tool | Version | Notes |
 | :--- | :--- | :--- |
-| `GET` | `/form-versions` | Lists active loaded gICS consent templates (`id`, `templateKey`, `status`, `createdAt`). |
-| `POST` | `/sessions` | Starts a time-bounded capture session (`sessionId`, `formVersionId`, `expiresAt`) bound to trusted patient and organization context. |
-| `GET` | `/sessions/{sessionId}/form` | Renders the ordered `FormDefinition` (`INFO` and `QUESTION` HTML blocks with resolved placeholders) for the session. |
-| `POST` | `/sessions/{sessionId}/submission` | Validates `TabletSubmission` atomically (`422` RFC 7807 `ProblemDetail` on errors) or maps, populates, validates, and persists the FHIR `Consent` (`{ consentId, status: "READY", replay }`). |
-| `GET` | `/consents/{consentId}` | Retrieves the generated, profile-conformant HL7 FHIR R4 `Consent` resource. |
+| JDK | **19 or newer** | `java -version`; the project is compiled for Java 19. |
+| Maven | 3.9+ | Needs access to Maven Central (HAPI FHIR, Spring Boot, PDFBox, DSS). |
+| Node.js | **22 LTS** (20.19+ works) | Only for the tablet app. `node -v` |
+| Browser | current Chrome, Edge, Firefox or Safari | Tablet: iPad Safari or Android Chrome, touch or pen. |
+| Memory | about 1 GB free for the backend | HAPI FHIR validation is memory hungry on first use. |
 
-## Key Capabilities
+The first start takes a while: the bundled templates are checked with the FHIR validator before they become available.
 
-* **Profile-Adaptive Configuration:** Dynamically inspects the target `StructureDefinition` differential and expands full snapshots on top of base profiles, automatically resolving LOINC and MII category slices across profile releases without hard-coded overrides.
+## Quick start
 
-* **Thin-Client Tablet Form Contract (`FormDefinition`):** Sorts modules by `orderNumber`, classifies informational headers (`INFO`) vs. actionable questions (`QUESTION`) structurally (by assigned policies rather than fragile module names), resolves institution placeholders, and emits clean, pre-rendered HTML blocks.
+All commands are for PowerShell (Windows); on Linux/macOS they are the same except for the environment variable syntax.
 
-* **Atomic, Zero-Trust Submission Validation (`SubmissionMapper`):** Merges untrusted tablet answers (`YES` / `NO`) and Base64 signatures with backend-owned `SessionContext` identities, enforcing completeness, mandatory consent rules, signature integrity, and clock-skew bounds (`±5 min`), returning all violations in a single `HTTP 422` `ProblemDetail` payload.
+### 1. Backend
 
-* **Idempotent Persistence & Policy-Specific Periods:** Deduplicates retries via `idempotencyKey` (`replay: true/false`), stores `READY` consent records for retrieval via `GET /consents/{consentId}`, and calculates policy-specific ISO-8601 validity windows (e.g., 5 years for collection/transfer policies and 30 years for processing/storage).
-
-* **XHTML-Safe Narrative & Built-in HAPI Validation:** Guarantees valid XHTML inside `Consent.text.div` and verifies generated `Consent` instances against the generated profile snapshot and loaded terminology code systems/value sets.
-
-## End-to-End Sequence Flow
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Client as Clinical Staff / Tablet UI
-    participant API as REST API (Sessions & Consents)
-    participant Engine as ConsentPopulator & Builders
-    participant Mapper as SubmissionMapper
-    participant Validator as FhirValidatorService
-
-    Client->>API: GET /form-versions
-    API-->>Client: Active FormVersions (id, templateKey, status)
-    Client->>API: POST /sessions (formVersionId, patientId, orgId)
-    API-->>Client: Session (sessionId, formVersionId, expiresAt)
-    Client->>API: GET /sessions/{sessionId}/form
-    API->>Engine: buildFormDefinition(templateKey, miiProfile, textContext)
-    Engine-->>Client: FormDefinition (ordered INFO & QUESTION HTML blocks)
-
-    Note over Client: Patient reviews resolved text,<br/>answers questions, and signs
-
-    Client->>API: POST /sessions/{sessionId}/submission (TabletSubmission)
-    API->>Mapper: toRequest(formDefinition, sessionContext, tabletSubmission)
-
-    alt Validation Fails (Missing, Mandatory Declined, Unknown Key, Bad Sig)
-        Mapper-->>API: throws SubmissionRejectedException (all SubmissionProblems)
-        API-->>Client: HTTP 422 Unprocessable Content (RFC 7807 ProblemDetail)
-    else Validation Succeeds
-        Mapper-->>API: ConsentRequest (ACCEPTED/DECLINED + decoded SignatureData)
-        API->>Engine: populateConsent(consentRequest, miiProfile)
-        Engine-->>API: FHIR R4 Consent (Categories, XHTML Narrative, Provisions)
-        API->>Validator: validate(consent)
-        Validator-->>API: ValidationResult
-        API-->>Client: { consentId, status: "READY", replay: false }
-        Client->>API: GET /consents/{consentId}
-        API-->>Client: Validated HL7 FHIR R4 Consent JSON
-    end
+```powershell
+cd MII_eConsent_Engine
+mvn clean test          # optional but recommended, about 1 minute
+mvn spring-boot:run     # or start org.example.app.web.EConsentApplication in IntelliJ
 ```
 
-## Submission Validation Rules (`HTTP 422`)
+Wait for the log lines `Form version ... registered after dry run`, then check:
 
-`SubmissionMapper` evaluates the entire `TabletSubmission` against `FormDefinition` and `SessionContext` in a single pass, returning an RFC 7807 `ProblemDetail` response (`status: 422`) containing every violation:
+* `http://localhost:8080/form-versions` returns two `ACTIVE` versions (MII Broad Consent 1.7.b with PROM module, and 1.6.d).
+* `http://localhost:8080/swagger-ui.html` shows the API (for developers; see [Security notes](#security-notes)).
 
-| Category | Problem Code | Enforcement Rule |
+The server listens on **127.0.0.1:8080** only.
+
+### 2. Tablet / staff app
+
+```powershell
+cd frontend
+npm install
+npm run dev             # http://localhost:5173
+```
+
+Open **http://localhost:5173** (exactly this address, the backend's CORS rule allows only this origin).
+To use another backend address create `frontend/.env.local` with `VITE_API_BASE=http://localhost:8080`.
+
+No backend at hand? `npm run mock` starts a stand-in API on port 8080 for trying out the screens.
+
+### 3. First consent in ten steps
+
+1. Open `http://localhost:5173` and go to **Einstellungen**: enter your name and function, **Speichern**.
+2. **Neue Einwilligung**: choose the form version, enter a patient reference (e.g. `Patient/123456`),
+   the patient's name, an organisation reference (e.g. `Organization/hospital-1`) and the institution name.
+3. **Sitzung starten**, then **Auf diesem Tablet öffnen** (or copy the link for another tablet).
+4. Patient: **Beginnen**, answer every question, **Weiter**, check, **Weiter zur Unterschrift**, enter name, sign, **Einwilligung abgeben**.
+5. The tablet says "Bitte geben Sie das Gerät jetzt an das Personal zurück".
+6. Staff: **Nur für Personal: Gegenzeichnung**, check name and function, sign, **Gegenzeichnen**.
+7. **Einwilligungen**: the consent shows as **Vollständig**. Open it.
+8. **PDF herunterladen**. Note the SHA-256 on the page.
+9. **PDF prüfen**: upload the downloaded file. Result: **Original**. Change the file in any way and upload again: **Nicht als Original erkannt**.
+10. **FHIR-Ressource anzeigen** shows the generated `Consent`.
+
+## Using the system
+
+### Staff menu
+
+| Menu | What it is for |
+| :--- | :--- |
+| **Neue Einwilligung** | Start a session for a patient and hand the tablet over. |
+| **Einwilligungen** | All consents, newest first. Filter: waiting for countersignature, complete, error. Search by name, patient reference or number. The badge counts consents waiting for the countersignature. Refreshes every 30 seconds. |
+| **Offene Sitzungen** | Sessions that were started but not submitted: open again on this tablet, copy the link, cancel. |
+| **PDF prüfen** | Upload a PDF and see whether these exact bytes were created by this system. |
+| **Einstellungen** | Name and function of the person working on this device (prefilled in the countersignature). Stored only in this browser. |
+
+The patient page (`#/s/<sessionId>`) has no menu.
+
+### Typical hospital workflow
+
+1. The nurse or study staff starts a session and hands over the tablet.
+2. The patient answers and signs, the tablet is handed back.
+3. The doctor or informing person countersigns immediately on the same tablet **or later**
+   (**Einwilligungen**, filter "Wartet auf Gegenzeichnung").
+4. The PDF is created automatically when the countersignature is saved. Print it or hand it out from the detail page.
+
+### States of a consent
+
+| State | Meaning |
+| :--- | :--- |
+| **Wartet auf Gegenzeichnung** | The patient signed, the informing person has not. No PDF yet. Must not be delivered. |
+| **Vollständig** | Both signed. A PDF exists (or is created on first request). |
+| **Fehler – Prüfung nötig** | The patient's submission was saved, but the FHIR Consent could not be built or validated. It cannot be countersigned. Look at the messages on the detail page and in the server log. |
+
+## Configuration
+
+Backend settings are in `src/main/resources/application.yml`. Every setting can also be given as an environment variable
+or a command line argument (`--econsent.session-ttl-minutes=30`).
+
+| Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| **Trusted Identity** | `PATIENT_MISSING` | `SessionContext.patientId` must be present and non-blank. |
-| **Trusted Identity** | `ORGANIZATION_MISSING` | `SessionContext.organizationId` must be present and non-blank. |
-| **Form Integrity** | `UNKNOWN_QUESTION` | Every answered `moduleKey` must exist in `FormDefinition`. |
-| **Form Integrity** | `ANSWER_FOR_INFO_BLOCK` | Text-only `INFO` blocks cannot receive `YES`/`NO` answers. |
-| **Completeness** | `MISSING_ANSWER` | Every `QUESTION` block must be explicitly answered (no silent defaults). |
-| **Completeness** | `MANDATORY_DECLINED` | Any block flagged `mandatory = true` must be answered `YES`. |
-| **Signature & Time** | `SIGNATURE_MISSING` / `IMAGE_INVALID` | Signature payload, signer name, MIME format, and valid non-empty Base64 bytes are required. |
-| **Signature & Time** | `SIGNED_AT_MISSING` / `IN_FUTURE` | `signedAt` timestamp must be present and within `Clock.instant() + 5 minutes`. |
+| `server.address` | `127.0.0.1` | Bind address. **Keep it** until a login exists. |
+| `server.port` | `8080` | HTTP port. If you change it, set `VITE_API_BASE` in the frontend too. |
+| `spring.servlet.multipart.max-file-size` | `10MB` | Upload limit for templates, profiles and PDFs to check. |
+| `econsent.session-ttl-minutes` | `60` | How long a started session stays valid. |
+| `econsent.bootstrap.enabled` | `true` | Registers the two bundled templates at start (the store is empty after every restart). Set `false` to start with no form versions and upload your own. |
+| `econsent.seal.keystore` | empty | PKCS#12 file with the institution's certificate. Empty means: PDFs are **not sealed**. |
+| `econsent.seal.password` | empty | Keystore password. Use `${SEAL_PASSWORD}` and an environment variable. |
+| `econsent.seal.alias` | first key | Which key in the keystore to use. |
+| `econsent.seal.tsa-url` | empty | RFC 3161 time stamp server. With it the seal becomes PAdES-B-T and proves the time. |
 
-## Project Architecture & Packages
+Frontend settings:
+
+| Setting | Where | Meaning |
+| :--- | :--- | :--- |
+| `VITE_API_BASE` | `frontend/.env.local` | Backend address, default `http://localhost:8080`. |
+| port 5173 | `frontend/vite.config.js` | Fixed, because `CorsConfig` allows only `http://localhost:5173`. To use another origin change `CorsConfig` as well. |
+
+## Electronic seal and PDF
+
+Without a certificate the system creates the PDF and its hash but **does not seal it**; the detail page says
+"Ohne elektronisches Siegel". To seal:
+
+1. Create a PKCS#12 keystore. For a test (self-signed, readers will show it as not trusted):
+
+   ```powershell
+   keytool -genkeypair -alias seal -keyalg RSA -keysize 3072 -validity 365 -storetype PKCS12 `
+     -keystore C:\econsent\seal.p12 -dname "CN=eConsent Test Seal, O=Klinik Testhausen, C=DE"
+   ```
+
+   For real use, get an organisational seal certificate (PAdES-capable) from a trust service provider as a `.p12` file.
+   Keep the file and its password **out of git**.
+
+2. Configure it:
+
+   ```yaml
+   econsent:
+     seal:
+       keystore: C:/econsent/seal.p12     # forward slashes
+       password: ${SEAL_PASSWORD}
+       # alias: seal
+       # tsa-url: https://your-time-stamp-server/
+   ```
+
+3. Start the backend with the password in the environment:
+
+   ```powershell
+   $env:SEAL_PASSWORD = "the-password"
+   mvn spring-boot:run
+   ```
+
+4. Complete a **new** consent. A PDF is created once per consent and never replaced, so existing PDFs stay unsealed.
+   The detail page now shows "Mit elektronischem Siegel", and Adobe Reader shows a signature panel.
+
+A wrong path or password stops the start-up with a clear error; it never silently produces unsealed PDFs.
+
+What the hash and seal prove: *this institution created exactly this document at this time, and it has not changed since.*
+They do not prove the patient's identity; record how identity was checked. Details and the checks to do once
+(veraPDF, Adobe Reader) are in [`docs/pdf-and-seal.md`](docs/pdf-and-seal.md).
+
+## Form versions: uploading templates and profiles
+
+A form version is a gICS exchange-format template (JSON) plus an MII `StructureDefinition` profile (JSON).
+
+* **Bundled:** the MII Broad Consent templates 1.7.b (with PROM module) and 1.6.d are registered at start
+  (`econsent.bootstrap.enabled`).
+* **Upload:** `POST /form-versions` (multipart: `template`, `profile`, optional `sourceReference`) in Swagger,
+  or run request 0 in [`docs/requests.http`](docs/requests.http) from the IntelliJ HTTP client.
+  The upload runs two dry runs (all answers "Ja", and only the mandatory ones "Ja") through the whole engine
+  including FHIR validation. Result: `201` with the new version and the warnings, or `422` with the problems
+  (nothing is stored). Profile files for other MII versions (1.0.8, 1.0.9, 1.1.0) are in `src/main/resources`.
+* **Retire:** `POST /form-versions/{id}/retire` removes a version from the list of startable forms; consents already made keep working.
+* A version is never edited. A new template version is a new upload.
+
+## REST API
+
+Interactive documentation: `http://localhost:8080/swagger-ui.html`. Errors are RFC 9457 problem responses
+(`404` not found, `409` conflict, `410` session expired, `400` bad input, `422` not acceptable with a `problems` list).
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/form-versions` | Active form versions. |
+| `POST` | `/form-versions` | Upload and check template + profile (multipart). |
+| `POST` | `/form-versions/{id}/retire` | Retire a version. |
+| `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`). |
+| `GET` | `/sessions` | All sessions, newest first, with state `OPEN`, `EXPIRED`, `SUBMITTED`, `CANCELLED`. |
+| `GET` | `/sessions/{id}/form` | The form for the tablet (text blocks and questions, institution filled in). |
+| `POST` | `/sessions/{id}/submission` | The patient's answers and signature with an idempotency key. `201`, or `200` for a replay, or `422` with every problem. |
+| `POST` | `/sessions/{id}/cancel` | Cancel a session that was not submitted. |
+| `GET` | `/consents?state=&q=&limit=` | Consent list (state: `AWAITING_COUNTERSIGNATURE`, `COMPLETE`, `NEEDS_ATTENTION`). |
+| `GET` | `/consents/{id}` | Status of one consent. |
+| `GET` | `/consents/{id}/document` | Signed text and both signatures (for the detail page). |
+| `POST` | `/consents/{id}/countersignature` | The informing person signs (name, function, signature, time, idempotency key). |
+| `GET` | `/consents/{id}/fhir` | The FHIR R4 `Consent`. |
+| `GET` | `/consents/{id}/pdf` | The PDF of a complete consent (same bytes every time). |
+| `GET` | `/consents/{id}/pdf/info` | PDF hash, seal status, size. |
+| `POST` | `/documents/verify` | Upload a PDF (multipart `file`): `known: true` only for exactly the stored bytes. |
+
+Submissions and countersignatures are **idempotent**: sending the same request again (same key) after a lost response
+returns the stored result and creates nothing twice. A different key for an already signed consent is a `409`.
+
+## Status model
+
+```
+Consent status     READY | FAILED_VALIDATION | FAILED_BUILD          (result of building the FHIR Consent)
+Workflow state     READY + no countersignature  -> AWAITING_COUNTERSIGNATURE
+                   READY + countersignature     -> COMPLETE            (PDF created)
+                   anything else                -> NEEDS_ATTENTION
+Session state      OPEN | EXPIRED | SUBMITTED | CANCELLED
+```
+
+## Security notes
+
+* **No login yet.** Anyone who can reach the web pages can read the consent list with patient names and
+  can start sessions. The backend therefore listens on `127.0.0.1` only. **Do not expose it to a network** (no port
+  forwarding, no `server.address: 0.0.0.0`) until staff authentication and per-role access exist.
+* The patient page has a link to the countersignature page for the handover; without a login it is not a security boundary.
+* Swagger UI and `/v3/api-docs` are on. For production set `springdoc.swagger-ui.enabled=false` and `springdoc.api-docs.enabled=false`.
+* The sealing password belongs in an environment variable or a secret store, never in the repository.
+* Template HTML is sanitised before it is shown on the tablet (no scripts, links, forms, images). The PDF takes only text
+  from the template.
+* The tablet never sends patient or organisation identity; they come from the staff-created session.
+* Data lives in memory. Patient data on disk, backups, retention and audit logging need the database step.
+
+## Tests
+
+```powershell
+mvn clean test                  # backend, about 180 tests, 1 minute
+cd frontend
+npm test                        # frontend logic: answers, API client, storage, signature geometry, routes, staff helpers
+```
+
+Highlights: `FormToConsentIntegrationTest` (template to validated FHIR across profile versions, including narrative equals form text),
+`SubmissionMapperTest` (all rejection codes), `SessionServiceTest`, `ConsentServiceTest` (countersignature, list, races),
+`ConsentPdfServiceTest` (hash, write-once, verify), `PdfLayoutTest`, `PdfBoxConsentRendererTest` and `DssPdfSealerTest`
+(real PDF and real seal with a throw-away certificate).
+
+The screens are not covered by `npm test`; they were driven in Chromium against `frontend/mock/server.mjs`.
+
+## Project layout
 
 ```text
-org.example
-├── api               # REST Controllers, Session & FormVersion Services, RFC 7807 Exception Handler
-├── consent
-│   ├── form          # FormDefinition, FormBlock, BlockType, FormDefinitionBuilder
-│   ├── loader        # ConsentTemplateLoader (gICS JSON -> ExchangeFormatDefinition)
-│   ├── model         # Domain POJOs (ConsentTemplate, ConsentModule, ConsentPolicy)
-│   ├── populator     # ConsentPopulator, ConfigurationExtractor, NarrativeBuilder,
-│   │                 # ProvisionBuilder, PeriodCalculator, ModuleResolver
-│   └── submission    # SubmissionMapper, TabletSubmission, SessionContext,
-│                     # SignaturePayload, SubmissionRejectedException
-├── tools             # FhirResourceLoader (profiles, CodeSystems, ValueSets)
-└── validation        # FhirValidatorService, SnapshotGeneratorService, ValidationSupportFactory
+MII_eConsent_Engine
+├── pom.xml
+├── docs/                         requests.http (IntelliJ HTTP client), pdf-and-seal.md
+├── frontend/                     React tablet and staff app (Vite), mock API in frontend/mock
+│   └── src/                      PatientFlow, StaffStart, ConsentList, ConsentDetail, Countersign,
+│                                 SessionList, VerifyPdf, Settings, api.js, storage.js, staff.js ...
+└── src/main
+    ├── java/org/example
+    │   ├── consent/              engine: loader, populator (FHIR Consent), form, submission mapper
+    │   ├── validation/           HAPI FHIR validator, snapshot generation
+    │   ├── structureDefinition/  profile version detection
+    │   ├── tools/                loading profiles, code systems, value sets
+    │   └── app/                  the application
+    │       ├── domain/           FormVersion, ConsentSession, StoredConsent, Countersignature, ConsentPdf
+    │       ├── store/            in-memory stores (swap for a database here)
+    │       ├── service/          FormUpload, FormVersion, Session, Consent, ConsentPdf services
+    │       ├── pdf/              layout (pure), PDFBox renderer (PDF/A), seal (DSS, PAdES)
+    │       └── web/              controllers, DTOs, error handler, CORS, wiring (AppConfig), bootstrap
+    └── resources/                application.yml, bundled templates and profiles, code systems, fonts (DejaVu)
 ```
 
-## Quick Start
+The engine under `consent/` can also be used as a library; see `FormToConsentIntegrationTest` for the call sequence.
 
-### 1. Run the Service & Explore Swagger UI
+## Troubleshooting
 
-```bash
-mvn spring-boot:run
-```
+| Symptom | Cause and fix |
+| :--- | :--- |
+| `release version 19 not supported` / wrong Java | Run `java -version` and `mvn -v`; set `JAVA_HOME` to JDK 19+. |
+| Start-up is slow, first call is slow | HAPI FHIR loads and snapshots the profiles once. Wait for the "registered after dry run" log lines. |
+| `GET /form-versions` returns `[]` | Bootstrap failed (see the log for the problem) or `econsent.bootstrap.enabled=false`. Upload a template. |
+| Browser shows "Server nicht erreichbar" / CORS error | Backend not running on 8080, or the app is not opened on exactly `http://localhost:5173`. |
+| Port 5173 already in use | Stop the other Vite process. The port is fixed on purpose (CORS). |
+| `422` when uploading a template | The `problems` list says which dry run failed and why (stage and message). Nothing was stored. |
+| `409 Session was cancelled` / `410` | The session was cancelled or expired. Start a new one. |
+| Consent is **Fehler – Prüfung nötig** | The FHIR Consent failed validation or building; the patient's signature is still stored. See the messages on the detail page and the server log. |
+| PDF panel says "PDF konnte nicht erstellt werden" | The signatures are safe. See the server log (`PDF for consent ... could not be created`), fix the cause (often the seal keystore), press "Erneut versuchen". |
+| App does not start after configuring the seal | `econsent.seal.keystore does not exist`: wrong path. Wrong password or alias: error from the keystore. |
+| "Ohne elektronisches Siegel" although configured | The PDF was created before the configuration. Existing PDFs are never replaced; make a new consent. |
+| Adobe says the signature identity is unknown | Normal for a self-signed test certificate. Use a certificate from a trust service provider. |
+| `NoClassDefFound javax/xml/bind` or `No implementation found for IUtils` in tests | The pom pins the JAXB 2.3 libraries and `dss-utils-apache-commons` for DSS 5.13. Keep those dependencies. |
+| Data gone after restart | By design for now (in-memory stores). |
 
-Open Swagger UI in your browser to test `GET /form-versions`, `POST /sessions`, `GET /sessions/{sessionId}/form`, `POST /sessions/{sessionId}/submission`, and `GET /consents/{consentId}`.
+## Known limits
 
-### 2. Programmatic Engine Usage
-
-```java
-// 1. Load template and MII profile snapshot
-ExchangeFormatDefinition definition = new ConsentTemplateLoader().loadFromClasspath("gics-template.json");
-StructureDefinition miiSnapshot = snapshotService.generateSnapshot(miiProfile, miiProfile.getBaseDefinition());
-
-ConsentPopulator populator = new ConsentPopulator(definition);
-
-// 2. Build the rendered form for the tablet
-SessionContext session = new SessionContext("Patient/123456", "Organization/hospital-123")
-        .institutionName("Example University Hospital");
-
-ConsentRequest textContext = new ConsentRequest();
-textContext.setInstitutionName(session.getInstitutionName());
-
-FormDefinition form = populator.buildFormDefinition(templateKey, miiSnapshot, textContext);
-
-// 3. Validate tablet answers and map to a ConsentRequest
-SubmissionMapper mapper = new SubmissionMapper();
-ConsentRequest request = mapper.toRequest(form, session, tabletSubmission);
-
-// 4. Populate and validate the FHIR R4 Consent resource
-Consent consent = populator.populateConsent(request, miiSnapshot);
-ValidationResult result = validatorService.validate(consent);
-```
-
-### 3. Build & Run the Test Suite
-
-```bash
-mvn clean test
-```
-
-Key integration and unit test suites:
-
-* `FormDefinitionBuilderTest` — Verifies module ordering, structural `INFO`/`QUESTION` classification, and metadata mapping.
-
-* `SubmissionMapperTest` — Exercises all 12 `SubmissionProblem` codes, clock-skew tolerance, and Base64 signature decoding.
-
-* `FormToConsentIntegrationTest` — End-to-end verification from gICS template to validated FHIR `Consent` across profile versions.
-
-## Interactive Walkthrough
-
-For a step-by-step visual inspection of how profiles, gICS templates, REST sessions, and FHIR `Consent` resources interact, open [`mii_econsent_engine_step_by_step_walkthrough.html`](./mii_econsent_engine_step_by_step_walkthrough.html) locally in a browser or via [GitHub Pages](https://kawamamoruhrinibochum.github.io/eConsentEngine/mii_econsent_engine_step_by_step_walkthrough.html).
+* In-memory storage only; PostgreSQL (with Flyway) is the next storage step.
+* No staff login, roles or audit log.
+* No delivery to a target FHIR server and no gICS mapping yet. The signatures and the PDF are stored with the consent but are not yet
+  part of the FHIR `Consent`; a separate resource (for example `Provenance` or `DocumentReference` carrying the PDF hash) is planned for delivery.
+  Only `COMPLETE` consents should be delivered.
+* Patient resolution and a gICS pre-check (is there already a consent?) are not built; the patient reference is entered by staff.
+* Revocation (Widerruf), legal representatives, interpreters and minors are not modelled.
+* Two site-specific placeholders of the MII text (biobank details) are still blank.
+* The legal level of the signature is a *simple* electronic signature on a tablet plus an institutional seal. Whether this is
+  enough for your study must be confirmed with your data protection officer and ethics committee.
+* German user interface only.
