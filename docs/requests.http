@@ -56,3 +56,13 @@ GET http://localhost:8080/consents/{{consentId}}
 
 ###
 GET http://localhost:8080/consents/{{consentId}}/fhir
+
+
+### 6. Delivery (needs econsent.delivery.target=fhir or gics)
+GET http://localhost:8080/admin/delivery
+
+###
+POST http://localhost:8080/admin/delivery/test
+
+###
+POST http://localhost:8080/admin/delivery/{{consentId}}/retry

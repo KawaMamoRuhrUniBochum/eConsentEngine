@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, createApi } from './api.js';
 import {
   buildValidityRequest, canActivate, describeAdminError, describeValidity, missingRows, parseRulesFile, rowProblem,
-  sourceInfo, toEditRows, versionStatusInfo,
+  sourceInfo, toEditRows, versionStatusInfo, deliveryStatusInfo, nextStep, targetLabel,
 } from './admin.js';
 import { routeOf } from './staff.js';
 
@@ -114,5 +114,30 @@ describe('admin api calls', () => {
     ]);
     expect(JSON.parse(calls[1].body)).toEqual({ retireOthers: true, rememberInCatalog: false });
     expect(JSON.parse(calls[4].body)).toEqual({ rules: [{ code: 'A' }], replace: true });
+  });
+});
+
+
+
+describe('delivery', () => {
+  it('route and labels', () => {
+    expect(routeOf('#/admin/delivery')).toEqual({ name: 'adminDelivery' });
+    expect(targetLabel('gics')).toBe('gICS');
+    expect(targetLabel('none')).toBe('Ausgeschaltet');
+    expect(targetLabel('x')).toBe('x');
+    expect(deliveryStatusInfo('FAILED').tone).toBe('bad');
+    expect(deliveryStatusInfo('SENT').label).toBe('Zugestellt');
+  });
+  it('says what happens next', () => {
+    expect(nextStep({ status: 'SENT', remoteRef: 'Consent/c-1' }, 8)).toBe('Consent/c-1');
+    expect(nextStep({ status: 'PENDING', attempts: 0 }, 8)).toMatch(/gleich/);
+    expect(nextStep({ status: 'PENDING', attempts: 2 }, 8)).toBe('Versuch 3 von 8');
+    expect(nextStep({ status: 'FAILED', attempts: 1 }, 8)).toMatch(/Erneut senden/);
+  });
+  it('calls the delivery endpoints', async () => {
+    const calls = [];
+    const api = createApi('http://h', async (url, init) => { calls.push(`${init.method} ${url}`); return { ok: true, status: 200, text: async () => '{"ok":true}' }; });
+    await api.getDelivery(); await api.retryDelivery('c 1'); await api.testDelivery();
+    expect(calls).toEqual(['GET http://h/admin/delivery', 'POST http://h/admin/delivery/c%201/retry', 'POST http://h/admin/delivery/test']);
   });
 });

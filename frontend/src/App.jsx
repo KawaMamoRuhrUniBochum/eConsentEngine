@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createApi } from './api.js';
 import { API_BASE } from './config.js';
+import AdminDelivery from './AdminDelivery.jsx';
 import AdminCatalog from './AdminCatalog.jsx';
 import AdminVersion from './AdminVersion.jsx';
 import AdminVersions from './AdminVersions.jsx';
@@ -28,6 +29,7 @@ function Page({ route }) {
     case 'verify': return <VerifyPdf api={api} />;
     case 'admin': return <AdminVersions api={api} />;
     case 'adminVersion': return <AdminVersion key={route.id} api={api} id={route.id} />;
+    case 'adminDelivery': return <AdminDelivery api={api} />;
     case 'adminValidity': return <AdminCatalog api={api} />;
     case 'settings': return <Settings apiBase={API_BASE} />;
     default: return <StaffStart api={api} apiBase={API_BASE} />;

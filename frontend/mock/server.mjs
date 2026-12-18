@@ -19,7 +19,8 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const FORM = JSON.parse(readFileSync(join(here, 'form-1.7.b.json'), 'utf8'));
 
-export function createMock({ origin = 'http://localhost:5173' } = {}) {
+export function createMock({ origin = 'http://localhost:5173', delivery = 'none' } = {}) {
+  const deliveryState = { target: delivery, down: false, records: new Map() };
   const versions = [{ id: 'fv-1', templateKey: FORM.templateKey, status: 'ACTIVE', createdAt: new Date().toISOString() }];
   // ---- admin state: every version also has policies/validity; the tablet list only shows ACTIVE ones ----
   const iso = () => new Date().toISOString();
@@ -233,6 +234,44 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
         return send(res, 204);
       }
     }
+    if (path === '/admin/delivery' && req.method === 'GET') {
+      const on = deliveryState.target !== 'none';
+      const rows = [];
+      if (on) {
+        for (const { s: sess, c } of consentList()) {
+          if (!c.counter) continue;
+          let r = deliveryState.records.get(c.id);
+          if (!r) {
+            r = { status: 'PENDING', attempts: 0, lastError: null, lastAttemptAt: null, nextAttemptAt: null, sentAt: null, remoteRef: null, createdAt: Date.now() };
+            deliveryState.records.set(c.id, r);
+            r.attempts = 1;
+            r.lastAttemptAt = iso();
+            if (sess.patientRef.endsWith('DELFAIL')) { r.status = 'FAILED'; r.lastError = 'gICS refused the consent: Unknown template'; }
+            else if (deliveryState.down) { r.status = 'PENDING'; r.lastError = 'The server cannot be reached (localhost): Connection refused'; r.nextAttemptAt = iso(); }
+            else { r.status = 'SENT'; r.sentAt = iso(); r.remoteRef = deliveryState.target === 'gics' ? `gICS ${FORM.templateKey} / ${sess.patientRef}` : `Consent/${c.id}`; }
+          }
+          rows.push({ consentId: c.id, patientRef: sess.patientRef, patientName: sess.patientName, templateKey: FORM.templateKey, status: r.status, attempts: r.attempts, lastError: r.lastError, lastAttemptAt: r.lastAttemptAt, nextAttemptAt: r.nextAttemptAt, sentAt: r.sentAt, remoteRef: r.remoteRef, _created: r.createdAt });
+        }
+      }
+      rows.sort((a, b) => b._created - a._created);
+      const count = (st) => rows.filter((x) => x.status === st).length;
+      return send(res, 200, { enabled: on, target: deliveryState.target, description: on ? (deliveryState.target === 'gics' ? 'gICS http://localhost:8080/gics/gicsService (addConsent, Teilnehmer-ID-Typ Pseudonym)' : 'FHIR-Server http://localhost:8090/fhir (Consent und PDF)') : 'Zustellung ausgeschaltet',
+        pending: count('PENDING'), sent: count('SENT'), failed: count('FAILED'), maxAttempts: 8, records: rows.map(({ _created, ...x }) => x) });
+    }
+    if ((m = /^\/admin\/delivery\/([^/]+)\/retry$/.exec(path)) && req.method === 'POST') {
+      if (deliveryState.target === 'none') return problem(res, 409, 'Conflict', 'Delivery is switched off (econsent.delivery.target=none)');
+      const id = decodeURIComponent(m[1]);
+      const r = deliveryState.records.get(id);
+      if (!r) return problem(res, 404, 'Not Found', 'Consent not found: ' + id);
+      if (r.status === 'SENT') return problem(res, 409, 'Conflict', 'This consent was already delivered');
+      Object.assign(r, { status: 'SENT', attempts: r.attempts + 1, lastError: null, lastAttemptAt: iso(), sentAt: iso(), remoteRef: `gICS ${FORM.templateKey}` });
+      const x = consentList().find((y) => y.c.id === id);
+      return send(res, 200, { consentId: id, patientRef: x?.s.patientRef, patientName: x?.s.patientName, templateKey: FORM.templateKey, status: r.status, attempts: r.attempts, lastError: null, lastAttemptAt: r.lastAttemptAt, nextAttemptAt: null, sentAt: r.sentAt, remoteRef: r.remoteRef });
+    }
+    if (path === '/admin/delivery/test' && req.method === 'POST') {
+      if (deliveryState.target === 'none') return problem(res, 409, 'Conflict', 'Delivery is switched off (econsent.delivery.target=none)');
+      return send(res, 200, deliveryState.down ? { ok: false, message: 'The server cannot be reached (localhost): Connection refused' } : { ok: true, message: deliveryState.target === 'gics' ? 'gICS erreichbar (Dienstbeschreibung gefunden)' : 'FHIR-Server erreichbar (FHIR 4.0.1)' });
+    }
     if (req.method === 'GET' && path === '/admin/policy-validity/export') return send(res, 200, [...catalog.values()].map(({ updatedAt, ...r }) => r));
     if (req.method === 'POST' && path === '/admin/policy-validity/import') {
       const codes = (body.rules ?? []).map((r) => r.code);
@@ -405,6 +444,16 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
   return {
     server,
     log,
+    /** Test helper: a complete (countersigned) consent for the given patient. */
+    seedComplete: (patientRef, patientName = '') => {
+      const id = randomUUID();
+      const sess = { id, formVersionId: 'fv-1', patientRef, patientName, institutionName: 'Test', createdAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), consent: null, dropped: false, cancelled: false };
+      sess.consent = makeConsent(sess, { idempotencyKey: id, signedAt: iso(), signature: {} });
+      sess.consent.counter = { key: id, signerName: 'Dr. A', function: 'Arzt', format: 'image/png', imageBase64: 'AA==', signedAt: iso() };
+      sessions.set(id, sess);
+      return sess.consent.id;
+    },
+    setDeliveryDown: (v) => { deliveryState.down = v; },
     listen: (port = 8080) => new Promise((ok) => server.listen(port, '127.0.0.1', () => ok(server.address().port))),
     close: () => new Promise((ok) => { server.closeAllConnections?.(); server.close(ok); }),
   };

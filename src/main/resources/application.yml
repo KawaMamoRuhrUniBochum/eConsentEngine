@@ -19,3 +19,38 @@ econsent:
   #   password: ${SEAL_PASSWORD}         # keep the password out of the file, use an environment variable
   #   alias:                              # optional, default: first key
   #   tsa-url: https://...                # optional RFC 3161 time stamp server (makes the seal PAdES-B-T)
+
+  # Delivery of complete consents (both signatures, PDF made) to ONE target, in the background.
+  # target: none (default, nothing is sent) | fhir | gics. Every value can also be set as an environment variable,
+  # e.g. ECONSENT_DELIVERY_TARGET=gics, ECONSENT_DELIVERY_GICS_BASE_URL=http://localhost:8080
+  delivery:
+    target: none
+    poll-seconds: 10            # how often the worker looks for new or due deliveries
+    max-attempts: 8             # a failure that may pass is retried this often, then the delivery is FAILED (admin can retry)
+    backoff-seconds: 30         # wait after the first failure, doubles each time ...
+    backoff-max-minutes: 30     # ... up to this
+    timeout-seconds: 10         # connect and response timeout of every request
+    # How to authenticate at the target server. type: none | basic | bearer | oauth2 (client credentials, e.g. Keycloak)
+    auth:
+      type: none
+      # username:
+      # password: ${DELIVERY_PASSWORD}
+      # token: ${DELIVERY_TOKEN}
+      # token-url: http://keycloak:8080/realms/gics/protocol/openid-connect/token
+      # client-id:
+      # client-secret: ${DELIVERY_CLIENT_SECRET}
+      # scope:
+    # target: fhir  -> PUT [base-url]/Consent/[consent id] and, with send-pdf, a DocumentReference with the PDF and its SHA-256
+    fhir:
+      # base-url: http://localhost:8090/fhir
+      send-pdf: true
+    # target: gics  -> SOAP addConsent of the gICS consent service. The template must exist in gICS (import the same exchange format file).
+    gics:
+      # base-url: http://localhost:8080          # gICS Docker default, without /gics
+      service-path: /gics/gicsService
+      signer-id-type: Pseudonym                  # the participant id type of the gICS domain that receives the patient reference
+      signer-id-strip-prefix: "Patient/"         # removed from the start of the patient reference, empty = keep as is
+      signing-place:                             # empty = name of the institution of the session
+      template-type: CONSENT
+      quality-control-type:                      # empty = send no quality control; otherwise a type defined in the gICS domain
+      quality-control-inspector: eConsent

@@ -1,5 +1,6 @@
 package org.example.app.web;
 
+import org.example.app.delivery.*;
 import org.example.app.pdf.ConsentPdfRenderer;
 import org.example.app.pdf.pdfbox.PdfBoxConsentRenderer;
 import org.example.app.pdf.seal.DssPdfSealer;
@@ -103,6 +104,66 @@ public class AppConfig {
     ConsentService consentService(ConsentStore consents, SessionStore sessions, FormVersionStore formVersions, Clock clock,
                                   ConsentPdfService pdfs) {
         return new ConsentService(consents, sessions, formVersions, clock, pdfs);
+    }
+
+    // ---- delivery (Phase C): econsent.delivery.* ----
+
+    @Bean
+    DeliveryConfig deliveryConfig(@Value("${econsent.delivery.poll-seconds:10}") long poll,
+                                  @Value("${econsent.delivery.max-attempts:8}") int maxAttempts,
+                                  @Value("${econsent.delivery.backoff-seconds:30}") long backoff,
+                                  @Value("${econsent.delivery.backoff-max-minutes:30}") long backoffMax) {
+        return new DeliveryConfig(Duration.ofSeconds(poll), maxAttempts, Duration.ofSeconds(backoff), Duration.ofMinutes(backoffMax));
+    }
+
+    @Bean
+    DeliveryStore deliveryStore() { return new InMemoryDeliveryStore(); }
+
+    /**
+     * The target is chosen with econsent.delivery.target = none | fhir | gics. Wrong settings stop the start with a message
+     * that names the property, so a typo cannot silently switch delivery off.
+     */
+    @Bean(initMethod = "start", destroyMethod = "stop")
+    DeliveryService deliveryService(DeliveryStore store, ConsentStore consents, SessionStore sessions, FormVersionStore formVersions,
+                                    ConsentPdfService pdfs, DeliveryConfig config, Clock clock,
+                                    @Value("${econsent.delivery.target:none}") String kind,
+                                    @Value("${econsent.delivery.timeout-seconds:10}") long timeoutSeconds,
+                                    @Value("${econsent.delivery.auth.type:none}") String authType,
+                                    @Value("${econsent.delivery.auth.username:}") String username,
+                                    @Value("${econsent.delivery.auth.password:}") String password,
+                                    @Value("${econsent.delivery.auth.token:}") String token,
+                                    @Value("${econsent.delivery.auth.token-url:}") String tokenUrl,
+                                    @Value("${econsent.delivery.auth.client-id:}") String clientId,
+                                    @Value("${econsent.delivery.auth.client-secret:}") String clientSecret,
+                                    @Value("${econsent.delivery.auth.scope:}") String scope,
+                                    @Value("${econsent.delivery.fhir.base-url:}") String fhirUrl,
+                                    @Value("${econsent.delivery.fhir.send-pdf:true}") boolean sendPdf,
+                                    @Value("${econsent.delivery.gics.base-url:}") String gicsUrl,
+                                    @Value("${econsent.delivery.gics.service-path:/gics/gicsService}") String servicePath,
+                                    @Value("${econsent.delivery.gics.signer-id-type:Pseudonym}") String signerIdType,
+                                    @Value("${econsent.delivery.gics.signer-id-strip-prefix:Patient/}") String stripPrefix,
+                                    @Value("${econsent.delivery.gics.signing-place:}") String signingPlace,
+                                    @Value("${econsent.delivery.gics.template-type:CONSENT}") String templateType,
+                                    @Value("${econsent.delivery.gics.quality-control-type:}") String qcType,
+                                    @Value("${econsent.delivery.gics.quality-control-inspector:eConsent}") String qcInspector) {
+        DeliveryTarget target = null;
+        String k = kind == null ? "none" : kind.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!k.equals("none")) {
+            Duration timeout = Duration.ofSeconds(timeoutSeconds);
+            java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().connectTimeout(timeout).build();
+            try {
+                HttpAuth auth = HttpAuth.of(authType, username, password, token, tokenUrl, clientId, clientSecret, scope, http, clock, timeout);
+                target = switch (k) {
+                    case "fhir" -> new FhirServerTarget(fhirUrl, http, auth, timeout, sendPdf);
+                    case "gics" -> new GicsSoapTarget(gicsUrl, http, auth, timeout,
+                            new GicsSoapTarget.Settings(servicePath, signerIdType, stripPrefix, signingPlace, templateType, qcType, qcInspector));
+                    default -> throw new IllegalArgumentException("econsent.delivery.target must be none, fhir or gics, got: " + kind);
+                };
+            } catch (IllegalArgumentException e) {
+                throw new IllegalStateException("Delivery settings are wrong: " + e.getMessage(), e);
+            }
+        }
+        return new DeliveryService(target, store, consents, sessions, formVersions, pdfs, config, clock);
     }
 
     private static Supplier<String> uuids() { return () -> UUID.randomUUID().toString(); }

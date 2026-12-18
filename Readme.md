@@ -21,13 +21,14 @@ as proof of what was signed.
 5. [Configuration](#configuration)
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
-8. [REST API](#rest-api)
-9. [Status model](#status-model)
-10. [Security notes](#security-notes)
-11. [Tests](#tests)
-12. [Project layout](#project-layout)
-13. [Troubleshooting](#troubleshooting)
-14. [Known limits](#known-limits)
+8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
+9. [REST API](#rest-api)
+10. [Status model](#status-model)
+11. [Security notes](#security-notes)
+12. [Tests](#tests)
+13. [Project layout](#project-layout)
+14. [Troubleshooting](#troubleshooting)
+15. [Known limits](#known-limits)
 
 ---
 
@@ -163,6 +164,14 @@ or a command line argument (`--econsent.session-ttl-minutes=30`).
 | `econsent.session-ttl-minutes` | `60` | How long a started session stays valid. |
 | `econsent.bootstrap.enabled` | `true` | Registers the two bundled templates at start (the store is empty after every restart). Set `false` to start with no form versions and upload your own. |
 | `econsent.catalog.seed-defaults` | `true` | Fills an empty validity catalog from the bundled `policy-validity-rules.json` at start. |
+| `econsent.delivery.target` | `none` | Where finished consents go: `none` (off), `fhir` or `gics`. Exactly one target, never both. |
+| `econsent.delivery.poll-seconds` | `10` | How often the worker looks for consents to send. |
+| `econsent.delivery.max-attempts` | `8` | Attempts before a delivery is marked **failed**. |
+| `econsent.delivery.backoff-seconds` / `backoff-max-minutes` | `30` / `30` | Waiting time after the first failure (doubles each time) and its upper limit. |
+| `econsent.delivery.timeout-seconds` | `30` | HTTP timeout. |
+| `econsent.delivery.auth.*` | `none` | `type` = `none`, `basic`, `bearer`, `oauth2` (client credentials; for Keycloak) with `username`, `password`, `token`, `token-url`, `client-id`, `client-secret`, `scope`. Use `${...}` environment variables for secrets. |
+| `econsent.delivery.fhir.base-url`, `fhir.send-pdf` | empty, `true` | FHIR server base URL; also store the PDF as `DocumentReference`. |
+| `econsent.delivery.gics.*` | see section | `base-url`, `service-path`, `signer-id-type`, `signer-id-strip-prefix`, `signing-place`, `template-type`, `quality-control-type`, `quality-control-inspector`. |
 | `econsent.seal.keystore` | empty | PKCS#12 file with the institution's certificate. Empty means: PDFs are **not sealed**. |
 | `econsent.seal.password` | empty | Keystore password. Use `${SEAL_PASSWORD}` and an environment variable. |
 | `econsent.seal.alias` | first key | Which key in the keystore to use. |
@@ -257,6 +266,66 @@ The catalog holds the default period per policy code. At the first start it is f
   (stage `validity`) when a policy is not in the catalog; use the draft flow then. Request examples: [`docs/requests.http`](docs/requests.http).
 * Profile files for other MII versions (1.0.8, 1.0.9, 1.1.0) are in `src/main/resources`.
 
+## Delivery to a FHIR server or to gICS
+
+Finished consents (**complete**: patient and staff have signed) are sent in the background to **one** target. The target is chosen by
+`econsent.delivery.target`; it is `none` by default, so nothing leaves the system until you configure it. The consent is never lost when a
+target is down: the worker keeps the delivery in a queue, retries with growing waiting times (`backoff-*`) and marks it **failed** after
+`max-attempts`. The page **Administration → Zustellung** shows the target, the counts, the last error of every consent, a connection test and a
+button "Erneut senden" for failed ones (`POST /admin/delivery/{consentId}/retry`). A consent that was sent is never sent again.
+
+### Target `fhir`
+
+```yaml
+econsent:
+  delivery:
+    target: fhir
+    fhir:
+      base-url: http://localhost:8090/fhir
+      send-pdf: true
+```
+
+* The `Consent` is stored with `PUT [base]/Consent/[consentId]`, so a repeated delivery overwrites instead of duplicating.
+  The server must accept client-assigned ids (HAPI JPA does) and must know the patient the Consent refers to.
+* With `send-pdf: true` the PDF is stored as `DocumentReference/[consentId]-pdf` (base64 content, SHA-256 as identifier
+  `urn:econsent:pdf-sha256`, related to the Consent).
+* Connection test: reads `[base]/metadata`.
+
+### Target `gics`
+
+The gICS server (run in Docker, see the gICS handbook v2026.2) receives the consent through its SOAP service `addConsent`.
+
+```yaml
+econsent:
+  delivery:
+    target: gics
+    gics:
+      base-url: http://localhost:8080          # where the gICS container answers (check your Docker port mapping)
+      service-path: /gics/gicsService          # default
+      signer-id-type: Pseudonym                # name of the gICS patient identifier type of your domain
+      signer-id-strip-prefix: "Patient/"       # removed from the patient reference before it is used as id
+      signing-place: Klinik                    # optional
+      template-type: CONSENT
+      quality-control-type: ''                 # empty: no quality control block
+      quality-control-inspector: eConsent
+    auth:
+      type: none                               # or oauth2 when gICS is protected by Keycloak
+```
+
+What must be prepared in gICS first:
+
+1. The **consent template must exist in gICS**: import the same exchange-format file (domain, name, version) that you uploaded here.
+   Otherwise gICS refuses the consent ("unknown template").
+2. The identifier type in `signer-id-type` must exist in the gICS domain. The patient reference entered by staff is sent as the id of that type.
+3. The module and policy keys of the template are sent as `moduleStates` with `ACCEPTED` / `DECLINED`; the signatures are sent as images.
+4. If gICS runs with Keycloak, set `auth.type: oauth2` with `token-url`, `client-id`, `client-secret` (from the environment).
+
+Connection test: reads the WSDL (`[base][service-path]?wsdl`). A SOAP fault from gICS (for example unknown template) is **not** retried automatically,
+because retrying cannot fix it; the delivery is marked failed with gICS's message. Fix the cause and press "Erneut senden".
+
+The SOAP message follows the example of the gICS handbook. It was tested here against a stand-in server only, **not** against a real gICS:
+send one test consent and check it in the gICS web interface before relying on it.
+
 ## REST API
 
 Interactive documentation: `http://localhost:8080/swagger-ui.html`. Errors are RFC 9457 problem responses
@@ -275,6 +344,9 @@ Interactive documentation: `http://localhost:8080/swagger-ui.html`. Errors are R
 | `POST` | `/admin/form-versions/{id}/retire`, `/reactivate` | Take out of use / back into use. |
 | `DELETE` | `/admin/form-versions/{id}` | Delete a draft. |
 | `GET` | `/admin/form-versions/{id}/preview` | The form as the tablet shows it. |
+| `GET` | `/admin/delivery` | Target, counts and one record per complete consent. |
+| `POST` | `/admin/delivery/{consentId}/retry` | Send a failed delivery again. |
+| `POST` | `/admin/delivery/test` | Test the connection to the target (always `200` with `ok` and a message). |
 | `GET`, `PUT`, `DELETE` | `/admin/policy-validity` | Catalog of validity per policy code (`DELETE ?code=`). |
 | `GET`, `POST` | `/admin/policy-validity/export`, `/import` | Rules file in the format of `policy-validity-rules.json`. |
 | `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`). |
@@ -375,15 +447,18 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | "Ohne elektronisches Siegel" although configured | The PDF was created before the configuration. Existing PDFs are never replaced; make a new consent. |
 | Adobe says the signature identity is unknown | Normal for a self-signed test certificate. Use a certificate from a trust service provider. |
 | `NoClassDefFound javax/xml/bind` or `No implementation found for IUtils` in tests | The pom pins the JAXB 2.3 libraries and `dss-utils-apache-commons` for DSS 5.13. Keep those dependencies. |
+| Zustellung: "The server cannot be reached" | Wrong `base-url`, container not running, or port mapping. Use the connection test; the delivery is retried by itself. |
+| Zustellung: gICS refused "unknown template" | Import the template into gICS (same domain, name and version), then "Erneut senden". |
+| Start fails with "Delivery settings are wrong" | A required delivery property is missing for the chosen target (the message names it). |
 | Data gone after restart | By design for now (in-memory stores). |
 
 ## Known limits
 
 * In-memory storage only; PostgreSQL (with Flyway) is the next storage step.
 * No staff login, roles or audit log. This includes the **Administration** pages: anybody who can reach the server can change form versions and validity. Keep the server on `127.0.0.1` until a login exists.
-* No delivery to a target FHIR server and no gICS mapping yet. The signatures and the PDF are stored with the consent but are not yet
-  part of the FHIR `Consent`; a separate resource (for example `Provenance` or `DocumentReference` carrying the PDF hash) is planned for delivery.
-  Only `COMPLETE` consents should be delivered.
+* The delivery queue and the consents are in memory. Consents that were not yet delivered when the server stops are lost; this ends with the PostgreSQL step.
+* The gICS delivery uses SOAP and was not tested against a real gICS. There is no duplicate check on the gICS side: sending a consent twice (for example after a timeout) can create two entries.
+* The delivery pages are part of the unauthenticated administration (see above); delivery secrets belong in environment variables.
 * Patient resolution and a gICS pre-check (is there already a consent?) are not built; the patient reference is entered by staff.
 * Revocation (Widerruf), legal representatives, interpreters and minors are not modelled.
 * Two site-specific placeholders of the MII text (biobank details) are still blank.

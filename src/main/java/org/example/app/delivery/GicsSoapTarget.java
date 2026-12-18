@@ -1,0 +1,154 @@
+package org.example.app.delivery;
+
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Records the consent in gICS with the SOAP call addConsent of the consent management service (gICS handbook 7.1.1).
+ * The template (domain;name;version) must exist in gICS: import the same exchange format file there. Module answers become
+ * ACCEPTED or DECLINED, both signatures are sent as base64 images, the patient reference becomes the signer id.
+ */
+public final class GicsSoapTarget extends HttpTargetSupport {
+
+    /** Settings that depend on the gICS domain. */
+    public record Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
+                           String templateType, String qualityControlType, String qualityControlInspector) {
+        public static Settings defaults() { return new Settings("/gics/gicsService", "Pseudonym", "Patient/", "", "CONSENT", "", "eConsent"); }
+    }
+
+    private static final String NS = "http://cm2.ttp.ganimed.icmvc.emau.org/";
+    private static final Pattern FAULT = Pattern.compile("<faultstring[^>]*>(.*?)</faultstring>", Pattern.DOTALL);
+
+    private final Settings s;
+
+    public GicsSoapTarget(String baseUrl, HttpClient client, HttpAuth auth, Duration timeout, Settings settings) {
+        super(baseUrl, client, auth, timeout);
+        this.s = settings;
+        if (settings.signerIdType() == null || settings.signerIdType().isBlank()) throw new IllegalArgumentException("signer-id-type is required");
+        if (settings.servicePath() == null || !settings.servicePath().startsWith("/")) throw new IllegalArgumentException("service-path must start with /");
+    }
+
+    @Override public String name() { return "gics"; }
+
+    @Override public String describe() { return "gICS " + baseUrl + s.servicePath() + " (addConsent, Teilnehmer-ID-Typ " + s.signerIdType() + ")"; }
+
+    @Override
+    public String deliver(DeliveryPayload p) throws DeliveryException {
+        String envelope = addConsentEnvelope(p);
+        HttpRequest req = request(baseUrl + s.servicePath())
+                .header("Content-Type", "text/xml; charset=utf-8").header("SOAPAction", "\"\"").header("Accept", "text/xml")
+                .POST(HttpRequest.BodyPublishers.ofString(envelope)).build();
+        HttpResponse<String> res = send(req);
+        String fault = faultOf(res.body());
+        if (fault != null) throw new DeliveryException("gICS refused the consent: " + fault, false);
+        int status = res.statusCode();
+        if (status < 200 || status >= 300) throw new DeliveryException("gICS answered " + status + ": " + shorten(res.body()), retryable(status));
+        return "gICS " + p.templateKey() + " / " + signerId(p);
+    }
+
+    String signerId(DeliveryPayload p) {
+        String id = p.patientRef() == null ? "" : p.patientRef().trim();
+        String prefix = s.signerIdStripPrefix();
+        if (prefix != null && !prefix.isEmpty() && id.startsWith(prefix)) id = id.substring(prefix.length());
+        return id;
+    }
+
+    /** The SOAP request. The order of the elements is the order of the gICS schema (handbook listing 7.1). */
+    String addConsentEnvelope(DeliveryPayload p) throws DeliveryException {
+        String[] t = split(p.templateKey(), "template " + p.templateKey());
+        String signer = signerId(p);
+        if (signer.isEmpty()) throw new DeliveryException("The patient reference is empty, gICS needs a signer id", false);
+        if (p.signedAt() == null) throw new DeliveryException("The consent has no signing time", false);
+
+        String place = !s.signingPlace().isBlank() ? s.signingPlace() : p.institutionName() == null ? "" : p.institutionName();
+        StringBuilder x = new StringBuilder(4096);
+        x.append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:cm2=\"").append(NS).append("\">")
+                .append("<soapenv:Header/><soapenv:Body><cm2:addConsent><consent>");
+        x.append("<key><consentDate>").append(p.signedAt()).append("</consentDate><consentTemplateKey>");
+        key(x, t);
+        x.append("</consentTemplateKey><signerIds><id>").append(esc(signer)).append("</id><idType>").append(esc(s.signerIdType()))
+                .append("</idType></signerIds></key>");
+        x.append("<moduleStates>");
+        for (Map.Entry<String, Boolean> a : p.answers().entrySet()) {
+            String[] m = split(a.getKey(), "module " + a.getKey());
+            x.append("<entry><key>");
+            key(x, m);
+            x.append("</key><value><consentState>").append(a.getValue() ? "ACCEPTED" : "DECLINED").append("</consentState></value></entry>");
+        }
+        x.append("</moduleStates>");
+        x.append("<patientSignatureIsFromGuardian>false</patientSignatureIsFromGuardian>");
+        x.append("<patientSigningDate>").append(p.signedAt()).append("</patientSigningDate>");
+        if (!place.isBlank()) x.append("<patientSigningPlace>").append(esc(place)).append("</patientSigningPlace>");
+        if (p.countersignerName() != null) {
+            String doctor = p.countersignerName() + (p.countersignerFunction() == null || p.countersignerFunction().isBlank() ? "" : ", " + p.countersignerFunction());
+            x.append("<physicianId>").append(esc(doctor)).append("</physicianId>");
+            if (p.countersignedAt() != null) x.append("<physicianSigningDate>").append(p.countersignedAt()).append("</physicianSigningDate>");
+            if (!place.isBlank()) x.append("<physicianSigningPlace>").append(esc(place)).append("</physicianSigningPlace>");
+        }
+        if (!s.qualityControlType().isBlank()) {
+            x.append("<qualityControl><comment>").append(esc("Automatisch übernommen aus eConsent, Einwilligung " + p.consentId()))
+                    .append("</comment><date>").append(p.countersignedAt() != null ? p.countersignedAt() : p.signedAt())
+                    .append("</date><inspector>").append(esc(s.qualityControlInspector())).append("</inspector><type>")
+                    .append(esc(s.qualityControlType())).append("</type></qualityControl>");
+        }
+        x.append("<templateType>").append(esc(s.templateType())).append("</templateType>");
+        x.append("<updateDate>").append(p.signedAt()).append("</updateDate><validFromDate>").append(p.signedAt()).append("</validFromDate>");
+        if (p.patientSignatureBase64() != null && !p.patientSignatureBase64().isBlank())
+            x.append("<patientSignatureBase64>").append(esc(p.patientSignatureBase64().trim())).append("</patientSignatureBase64>");
+        if (p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
+            x.append("<physicianSignatureBase64>").append(esc(p.countersignatureBase64().trim())).append("</physicianSignatureBase64>");
+        x.append("</consent></cm2:addConsent></soapenv:Body></soapenv:Envelope>");
+        return x.toString();
+    }
+
+    private static void key(StringBuilder x, String[] k) {
+        x.append("<domainName>").append(esc(k[0])).append("</domainName><name>").append(esc(k[1])).append("</name><version>")
+                .append(esc(k[2])).append("</version>");
+    }
+
+    private static String[] split(String key, String what) throws DeliveryException {
+        String[] parts = key == null ? new String[0] : key.split(";", -1);
+        if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank() || parts[2].isBlank()) {
+            throw new DeliveryException("The key of " + what + " is not in the form domain;name;version", false);
+        }
+        return new String[]{parts[0].trim(), parts[1].trim(), parts[2].trim()};
+    }
+
+    static String faultOf(String body) {
+        if (body == null) return null;
+        Matcher m = FAULT.matcher(body);
+        if (m.find()) return shorten(unesc(m.group(1)));
+        return body.contains(":Fault>") || body.contains("<Fault>") ? "SOAP fault without a message" : null;
+    }
+
+    private static String esc(String s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder(s.length() + 16);
+        for (char c : s.toCharArray()) {
+            switch (c) {
+                case '&' -> b.append("&amp;");
+                case '<' -> b.append("&lt;");
+                case '>' -> b.append("&gt;");
+                case '"' -> b.append("&quot;");
+                case '\'' -> b.append("&apos;");
+                default -> { if (c >= 0x20 || c == '\t' || c == '\n' || c == '\r') b.append(c); }
+            }
+        }
+        return b.toString();
+    }
+
+    private static String unesc(String s) { return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"); }
+
+    @Override
+    public String ping() throws DeliveryException {
+        HttpResponse<String> res = send(request(baseUrl + s.servicePath() + "?wsdl").header("Accept", "text/xml").GET().build());
+        if (res.statusCode() != 200) throw new DeliveryException("GET " + s.servicePath() + "?wsdl answered " + res.statusCode(), retryable(res.statusCode()));
+        if (!res.body().contains("definitions")) throw new DeliveryException("The address answers, but not with a gICS service description (WSDL)", false);
+        return "gICS erreichbar (Dienstbeschreibung gefunden)";
+    }
+}

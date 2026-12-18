@@ -119,6 +119,11 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
     deleteCatalog: async (code) => { await request('DELETE', `/admin/policy-validity?code=${encodeURIComponent(code)}`); },
     exportCatalog: async () => (await request('GET', '/admin/policy-validity/export')).data ?? [],
     importCatalog: async (rules, replace = false) => (await request('POST', '/admin/policy-validity/import', { rules, replace })).data,
+    /** {enabled, target, description, pending, sent, failed, maxAttempts, records[]} */
+    getDelivery: async () => (await request('GET', '/admin/delivery')).data,
+    retryDelivery: async (consentId) => (await request('POST', `/admin/delivery/${encodeURIComponent(consentId)}/retry`)).data,
+    /** {ok, message}. Always resolves when the server answers: ok says whether the target answered. */
+    testDelivery: async () => (await request('POST', '/admin/delivery/test')).data,
     listSessions: async () => (await request('GET', '/sessions')).data ?? [],
     cancelSession: async (sessionId) => (await request('POST', `/sessions/${encodeURIComponent(sessionId)}/cancel`)).data,
     /** Resolves with {consentId, status, replay}. 201 and 200 (replay) are both success. */

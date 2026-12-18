@@ -82,4 +82,15 @@ public final class Dtos {
     public record ImportRulesRequest(List<ValidityEntryRequest> rules, Boolean replace) { }
 
     public record ImportResultDto(int imported, List<CatalogEntryDto> catalog) { }
+
+    // ---- delivery ----
+
+    public record DeliveryRecordDto(String consentId, String patientRef, String patientName, String templateKey, String status,
+                                    int attempts, String lastError, Instant lastAttemptAt, Instant nextAttemptAt,
+                                    Instant sentAt, String remoteRef) { }
+
+    public record DeliveryOverviewDto(boolean enabled, String target, String description, int pending, int sent, int failed,
+                                      int maxAttempts, List<DeliveryRecordDto> records) { }
+
+    public record DeliveryTestDto(boolean ok, String message) { }
 }

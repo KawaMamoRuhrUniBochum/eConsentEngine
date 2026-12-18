@@ -109,3 +109,20 @@ export function downloadText(filename, text, doc = document) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export const DELIVERY_STATUS = {
+  PENDING: { label: 'Wartet', tone: 'wait' },
+  SENT: { label: 'Zugestellt', tone: 'ok' },
+  FAILED: { label: 'Fehlgeschlagen', tone: 'bad' },
+};
+export const deliveryStatusInfo = (s) => DELIVERY_STATUS[s] ?? { label: String(s ?? '—'), tone: 'none' };
+
+export const TARGET_LABEL = { none: 'Ausgeschaltet', fhir: 'FHIR-Server', gics: 'gICS' };
+export const targetLabel = (t) => TARGET_LABEL[t] ?? String(t ?? '—');
+
+/** One line for the "what happens next" column of a record. */
+export function nextStep(r, maxAttempts) {
+  if (r.status === 'SENT') return r.remoteRef || 'Zugestellt';
+  if (r.status === 'FAILED') return 'Wartet auf Sie: Fehler beheben, dann „Erneut senden“';
+  return r.attempts === 0 ? 'Wird gleich gesendet' : `Versuch ${r.attempts + 1} von ${maxAttempts}`;
+}
