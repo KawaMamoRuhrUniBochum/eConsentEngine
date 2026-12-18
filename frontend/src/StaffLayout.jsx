@@ -5,6 +5,7 @@ const LINKS = [
   { href: '#/consents', name: 'consents', label: 'Einwilligungen', badge: true },
   { href: '#/sessions', name: 'sessions', label: 'Offene Sitzungen' },
   { href: '#/verify', name: 'verify', label: 'PDF prüfen' },
+  { href: '#/admin', name: 'admin', label: 'Administration' },
   { href: '#/settings', name: 'settings', label: 'Einstellungen' },
 ];
 
@@ -12,7 +13,8 @@ const LINKS = [
 export default function StaffLayout({ route, api, children }) {
   const waiting = useLoad(() => api.listConsents({ state: 'AWAITING_COUNTERSIGNATURE', limit: 1000 }), [route.name], 30000);
   const count = waiting.data?.length ?? 0;
-  const current = route.name === 'consent' || route.name === 'countersign' ? 'consents' : route.name;
+  const current = route.name === 'consent' || route.name === 'countersign' ? 'consents'
+    : route.name.startsWith('admin') ? 'admin' : route.name;
   return (
     <>
       <nav className="topnav no-print" aria-label="Hauptmenü">

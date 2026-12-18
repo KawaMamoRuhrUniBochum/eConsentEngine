@@ -93,6 +93,32 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
       form.append('file', file);
       return (await request('POST', '/documents/verify', form)).data;
     },
+    // ---- admin ----
+    adminListVersions: async () => (await request('GET', '/admin/form-versions')).data ?? [],
+    adminGetVersion: async (id) => (await request('GET', `/admin/form-versions/${encodeURIComponent(id)}`)).data,
+    /** Step 1: upload as a draft. Resolves with {version, warnings}. */
+    adminCreateDraft: async (template, profile, templateKey) => {
+      const form = new FormData();
+      form.append('template', template);
+      form.append('profile', profile);
+      if (templateKey) form.append('templateKey', templateKey);
+      return (await request('POST', '/admin/form-drafts', form)).data;
+    },
+    adminCopy: async (id) => (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/copy`)).data,
+    /** body: {rules: [{code, durationYears, inclusiveEndDay}]} */
+    adminSetValidity: async (id, body) => (await request('PUT', `/admin/form-versions/${encodeURIComponent(id)}/validity`, body)).data,
+    /** Resolves with {version, blocks, questions, dryRuns, warnings}; 422 with problems when not possible. */
+    adminActivate: async (id, { retireOthers = false, rememberInCatalog = true } = {}) =>
+      (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/activate`, { retireOthers, rememberInCatalog })).data,
+    adminDeleteDraft: async (id) => { await request('DELETE', `/admin/form-versions/${encodeURIComponent(id)}`); },
+    adminRetire: async (id) => (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/retire`)).data,
+    adminReactivate: async (id) => (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/reactivate`)).data,
+    adminPreview: async (id) => (await request('GET', `/admin/form-versions/${encodeURIComponent(id)}/preview`)).data,
+    listCatalog: async () => (await request('GET', '/admin/policy-validity')).data ?? [],
+    putCatalog: async (entry) => (await request('PUT', '/admin/policy-validity', entry)).data,
+    deleteCatalog: async (code) => { await request('DELETE', `/admin/policy-validity?code=${encodeURIComponent(code)}`); },
+    exportCatalog: async () => (await request('GET', '/admin/policy-validity/export')).data ?? [],
+    importCatalog: async (rules, replace = false) => (await request('POST', '/admin/policy-validity/import', { rules, replace })).data,
     listSessions: async () => (await request('GET', '/sessions')).data ?? [],
     cancelSession: async (sessionId) => (await request('POST', `/sessions/${encodeURIComponent(sessionId)}/cancel`)).data,
     /** Resolves with {consentId, status, replay}. 201 and 200 (replay) are both success. */

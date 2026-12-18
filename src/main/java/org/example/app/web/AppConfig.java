@@ -12,6 +12,8 @@ import org.example.app.service.FormUploadService;
 import org.example.app.service.FormVersionService;
 import org.example.app.service.PopulatorFormRuntime;
 import org.example.app.service.SessionService;
+import org.example.app.service.PolicyCatalogService;
+import org.example.consent.populator.PolicyPeriodLoader;
 import org.example.app.store.*;
 import org.example.consent.submission.SubmissionMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -48,8 +50,21 @@ public class AppConfig {
     }
 
     @Bean
-    FormUploadService formUploadService(FormVersionService formVersions, FormRuntime runtime, Clock clock) {
-        return new FormUploadService(formVersions, runtime, clock);
+    PolicyCatalogStore policyCatalogStore() { return new InMemoryPolicyCatalogStore(); }
+
+    /** The catalog starts with the bundled policy-validity-rules.json. From then on the admin maintains it. */
+    @Bean
+    PolicyCatalogService policyCatalogService(PolicyCatalogStore store, Clock clock,
+                                              @Value("${econsent.catalog.seed-defaults:true}") boolean seed) {
+        PolicyCatalogService s = new PolicyCatalogService(store, clock);
+        if (seed) s.seedIfEmpty(PolicyPeriodLoader.loadDefault());
+        return s;
+    }
+
+    @Bean
+    FormUploadService formUploadService(FormVersionService formVersions, FormRuntime runtime, Clock clock,
+                                        PolicyCatalogService catalog) {
+        return new FormUploadService(formVersions, runtime, clock, catalog);
     }
 
     @Bean

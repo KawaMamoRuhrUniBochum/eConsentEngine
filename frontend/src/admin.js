@@ -1,0 +1,111 @@
+// Logic of the admin pages without any DOM, so it can be tested.
+
+export const VERSION_STATUS = {
+  DRAFT: { label: 'Entwurf', tone: 'wait' },
+  ACTIVE: { label: 'Aktiv', tone: 'ok' },
+  RETIRED: { label: 'Außer Betrieb', tone: 'none' },
+};
+export const versionStatusInfo = (s) => VERSION_STATUS[s] ?? { label: String(s ?? '—'), tone: 'none' };
+
+export const SOURCE = {
+  CATALOG: { label: 'aus Katalog', tone: 'ok' },
+  ENTERED: { label: 'eingetragen', tone: 'wait' },
+  MISSING: { label: 'fehlt', tone: 'bad' },
+};
+export const sourceInfo = (s) => SOURCE[s] ?? { label: '—', tone: 'none' };
+
+export const MAX_YEARS = 150;
+
+/** Editable copy of the policy rows: numbers as text, so a half-typed value is not lost. */
+export function toEditRows(policies) {
+  return (policies ?? []).map((p) => ({
+    code: p.code,
+    display: p.display ?? '',
+    modules: p.modules ?? [],
+    source: p.source,
+    years: p.durationYears == null ? '' : String(p.durationYears),
+    inclusive: p.inclusiveEndDay == null ? true : Boolean(p.inclusiveEndDay),
+    touched: false,
+  }));
+}
+
+/** Error text for one row, or '' when the row is empty (missing) or fine. */
+export function rowProblem(row) {
+  const y = String(row.years ?? '').trim();
+  if (y === '') return '';
+  if (!/^\d+$/.test(y)) return 'Bitte eine ganze Zahl eingeben.';
+  const n = Number(y);
+  if (n < 1 || n > MAX_YEARS) return `Die Dauer muss zwischen 1 und ${MAX_YEARS} Jahren liegen.`;
+  return '';
+}
+
+export const rowIsFilled = (row) => String(row.years ?? '').trim() !== '' && rowProblem(row) === '';
+
+/** Rows that still need a validity period. */
+export const missingRows = (rows) => rows.filter((r) => !rowIsFilled(r));
+
+export const canActivate = (rows) => rows.length > 0 && missingRows(rows).length === 0;
+
+/** Body of PUT /admin/form-versions/{id}/validity. Empty rows are sent as null/null so they stay MISSING. */
+export function buildValidityRequest(rows) {
+  return {
+    rules: rows.map((r) => (rowIsFilled(r)
+      ? { code: r.code, durationYears: Number(r.years), inclusiveEndDay: Boolean(r.inclusive) }
+      : { code: r.code, durationYears: null, inclusiveEndDay: null })),
+  };
+}
+
+/** Text for a policy with a duration, e.g. "30 Jahre, Endtag eingeschlossen". */
+export function describeValidity(p) {
+  if (p.durationYears == null) return 'fehlt';
+  const y = p.durationYears === 1 ? '1 Jahr' : `${p.durationYears} Jahre`;
+  return `${y}${p.inclusiveEndDay ? ', Endtag eingeschlossen' : ''}`;
+}
+
+/** Reads a rules file (same format as policy-validity-rules.json). Throws an Error with a German message. */
+export function parseRulesFile(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Die Datei ist kein gültiges JSON.'); }
+  if (!Array.isArray(data) || data.length === 0) throw new Error('Die Datei muss eine nicht leere Liste von Regeln enthalten.');
+  const problems = [];
+  const seen = new Set();
+  const rules = data.map((r, i) => {
+    const code = typeof r?.code === 'string' ? r.code.trim() : '';
+    if (!code) problems.push(`Eintrag ${i + 1}: code fehlt`);
+    if (seen.has(code)) problems.push(`Eintrag ${i + 1}: code ${code} kommt doppelt vor`);
+    seen.add(code);
+    if (!Number.isInteger(r?.durationYears) || r.durationYears < 1 || r.durationYears > MAX_YEARS) problems.push(`Eintrag ${i + 1} (${code}): durationYears ungültig`);
+    if (typeof r?.inclusiveEndDay !== 'boolean') problems.push(`Eintrag ${i + 1} (${code}): inclusiveEndDay fehlt`);
+    return { code, display: r?.display ?? null, durationYears: r?.durationYears, inclusiveEndDay: r?.inclusiveEndDay };
+  });
+  if (problems.length) throw new Error(problems.slice(0, 5).join('; ') + (problems.length > 5 ? ` … (${problems.length} Probleme)` : ''));
+  return rules;
+}
+
+/** What the admin sees for a failed call. 422 from the admin endpoints carries {stage, message}. */
+export function describeAdminError(e) {
+  switch (e?.kind) {
+    case 'network': return { text: 'Keine Verbindung zum Server. Ihre Eingaben sind noch vorhanden.', retry: true };
+    case 'server': return { text: 'Der Server hat ein Problem gemeldet.', retry: true };
+    case 'not_found': return { text: e.detail || 'Nicht gefunden.' };
+    case 'conflict': return { text: e.detail || 'Der Vorgang ist in diesem Zustand nicht möglich.' };
+    case 'bad_request': return { text: e.detail || 'Die Eingabe ist nicht gültig.' };
+    case 'rejected': return {
+      text: 'Die Prüfung ist fehlgeschlagen:',
+      items: (e.problems ?? []).map((p) => (p.stage ? `${p.stage}: ${p.message}` : (p.message ?? String(p)))),
+    };
+    default: return { text: 'Es ist ein Fehler aufgetreten.' };
+  }
+}
+
+/** Download of a text file in the browser. */
+export function downloadText(filename, text, doc = document) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = doc.createElement('a');
+  a.href = url;
+  a.download = filename;
+  doc.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

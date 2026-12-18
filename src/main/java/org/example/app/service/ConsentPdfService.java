@@ -124,7 +124,7 @@ public class ConsentPdfService {
         for (FormBlock b : form.getBlocks()) {
             if (!b.isQuestion()) continue;
             Answer a = given.get(b.getModuleKey());
-            answers.add(new PdfDocumentModel.AnswerLine(nz(b.getModuleName()) + (b.isMandatory() ? " (erforderlich)" : ""),
+            answers.add(new PdfDocumentModel.AnswerLine(readableName(b) + (b.isMandatory() ? " (erforderlich)" : ""),
                     a == Answer.YES ? "Ja" : a == Answer.NO ? "Nein" : "–"));
         }
 
@@ -143,6 +143,16 @@ public class ConsentPdfService {
         String footer = "Einwilligung " + c.getId() + "  ·  Hash des Einwilligungstextes (SHA-256): " + nz(c.getTextHash());
         return new PdfDocumentModel("Einwilligungserklärung", header, HtmlToBlocks.convert(c.getNarrativeHtml()),
                 answers, sigs, footer, clock.instant());
+    }
+
+    /** The name the template gives the question: title, else short text, else label, else the technical module name. */
+    static String readableName(FormBlock b) {
+        for (String html : new String[]{b.getTitleHtml(), b.getShortText(), b.getLabel()}) {
+            if (html == null || html.isBlank()) continue;
+            String text = org.jsoup.Jsoup.parse(html).text().strip();
+            if (!text.isEmpty()) return text.length() > 160 ? text.substring(0, 157) + "..." : text;
+        }
+        return nz(b.getModuleName());
     }
 
     private static byte[] decode(String base64) {

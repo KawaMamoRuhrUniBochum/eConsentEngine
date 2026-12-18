@@ -21,6 +21,16 @@ const FORM = JSON.parse(readFileSync(join(here, 'form-1.7.b.json'), 'utf8'));
 
 export function createMock({ origin = 'http://localhost:5173' } = {}) {
   const versions = [{ id: 'fv-1', templateKey: FORM.templateKey, status: 'ACTIVE', createdAt: new Date().toISOString() }];
+  // ---- admin state: every version also has policies/validity; the tablet list only shows ACTIVE ones ----
+  const iso = () => new Date().toISOString();
+  const catalog = new Map([
+    ['2.16.840.1.113883.3.1937.777.24.5.3.2', { code: '2.16.840.1.113883.3.1937.777.24.5.3.2', display: 'IDAT erheben', durationYears: 30, inclusiveEndDay: true, updatedAt: iso() }],
+    ['2.16.840.1.113883.3.1937.777.24.5.3.3', { code: '2.16.840.1.113883.3.1937.777.24.5.3.3', display: 'IDAT speichern, verarbeiten', durationYears: 30, inclusiveEndDay: true, updatedAt: iso() }],
+  ]);
+  const adminInfo = new Map(); // id -> {templateSha256, profileSha256, policies, activatedAt, createdFrom, templateText}
+  adminInfo.set('fv-1', { templateSha256: 'a'.repeat(64), profileSha256: 'b'.repeat(64), activatedAt: versions[0].createdAt, createdFrom: null,
+    policies: [{ code: '2.16.840.1.113883.3.1937.777.24.5.3.2', display: 'IDAT erheben', modules: ['PATDAT erheben'], durationYears: 30, inclusiveEndDay: true, source: 'CATALOG' }] });
+  let nextVersion = 1;
   const sessions = new Map(); // id -> {formVersionId, patientRef, institutionName, expiresAt, consent, dropped}
   const log = { submissions: [], starts: [], countersigns: [] };
 
@@ -109,6 +119,131 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
     createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString(), state: sessionState(s), consentId: s.consent?.id ?? null,
   });
 
+  const adminDto = (v) => {
+    const a = adminInfo.get(v.id);
+    const missing = a.policies.filter((p) => p.durationYears == null).length;
+    return { id: v.id, templateKey: v.templateKey, status: v.status, createdAt: v.createdAt, activatedAt: a.activatedAt ?? null, createdFrom: a.createdFrom,
+      templateSha256: a.templateSha256, profileSha256: a.profileSha256, policies: a.policies, missingCount: missing,
+      readyToActivate: v.status === 'DRAFT' && missing === 0 && a.policies.length > 0, legacyRules: false };
+  };
+  const parts = (buf, ct) => {
+    const b = /boundary=(.+)$/.exec(ct ?? '')?.[1];
+    const out = {};
+    if (!b) return out;
+    for (const chunk of buf.toString('utf8').split('--' + b)) {
+      const name = /name="([^"]+)"/.exec(chunk)?.[1];
+      const i = chunk.indexOf('\r\n\r\n');
+      if (name && i >= 0) out[name] = chunk.slice(i + 4).replace(/\r\n$/, '');
+    }
+    return out;
+  };
+
+  function admin(req, res, buf, body, path, url) {
+    let m;
+    const find = (id) => versions.find((v) => v.id === id);
+    if (req.method === 'GET' && path === '/admin/form-versions') return send(res, 200, [...versions].reverse().map(adminDto));
+    if ((m = /^\/admin\/form-versions\/([^/]+)$/.exec(path))) {
+      const v = find(decodeURIComponent(m[1]));
+      if (!v) return problem(res, 404, 'Not Found', 'Form version not found: ' + m[1]);
+      if (req.method === 'GET') return send(res, 200, adminDto(v));
+      if (req.method === 'DELETE') {
+        if (v.status !== 'DRAFT') return problem(res, 409, 'Conflict', `Only a draft can be deleted (state ${v.status})`);
+        versions.splice(versions.indexOf(v), 1);
+        return send(res, 204);
+      }
+    }
+    if (req.method === 'POST' && path === '/admin/form-drafts') {
+      const f = parts(buf, req.headers['content-type']);
+      if (!f.template || !f.profile) return problem(res, 422, 'Unprocessable', 'x', [{ stage: 'template', message: 'The template file is missing or empty' }]);
+      let policies;
+      try { policies = JSON.parse(f.template).mockPolicies; } catch { return problem(res, 422, 'Unprocessable', 'x', [{ stage: 'template', message: 'Not a readable exchange format definition: bad JSON' }]); }
+      policies ??= [{ code: '2.16.840.1.113883.3.1937.777.24.5.3.2', label: 'IDAT erheben', modules: ['PATDAT erheben'] },
+        { code: '2.16.840.1.113883.3.1937.777.24.5.3.99', label: 'Neue Policy', modules: ['Neues Modul'] }];
+      const id = `fv-${++nextVersion}`;
+      const rows = policies.map((p) => {
+        const k = catalog.get(p.code);
+        return { code: p.code, display: p.label, modules: p.modules ?? [], durationYears: k?.durationYears ?? null, inclusiveEndDay: k?.inclusiveEndDay ?? null, source: k ? 'CATALOG' : 'MISSING' };
+      });
+      const v = { id, templateKey: FORM.templateKey, status: 'DRAFT', createdAt: iso() };
+      versions.push(v);
+      adminInfo.set(id, { templateSha256: sha256(Buffer.from(f.template)), profileSha256: sha256(Buffer.from(f.profile)), policies: rows, activatedAt: null, createdFrom: null, templateText: f.template });
+      return send(res, 201, { version: adminDto(v), warnings: [] });
+    }
+    if ((m = /^\/admin\/form-versions\/([^/]+)\/(validity|activate|retire|reactivate|copy|preview)$/.exec(path))) {
+      const v = find(decodeURIComponent(m[1]));
+      if (!v) return problem(res, 404, 'Not Found', 'Form version not found: ' + m[1]);
+      const a = adminInfo.get(v.id);
+      const action = m[2];
+      if (action === 'validity' && req.method === 'PUT') {
+        if (v.status !== 'DRAFT') return problem(res, 409, 'Conflict', 'The validity of a ' + v.status + ' version cannot be changed. Create a new draft from it.');
+        for (const r of body.rules ?? []) {
+          const p = a.policies.find((x) => x.code === r.code);
+          if (!p) return problem(res, 400, 'Bad Request', `policy ${r.code} is not used by this template`);
+          if (r.durationYears == null && r.inclusiveEndDay == null) { p.durationYears = null; p.inclusiveEndDay = null; p.source = 'MISSING'; continue; }
+          if (!Number.isInteger(r.durationYears) || r.durationYears < 1 || r.durationYears > 150) return problem(res, 400, 'Bad Request', `${r.code}: durationYears must be between 1 and 150`);
+          const k = catalog.get(r.code);
+          Object.assign(p, { durationYears: r.durationYears, inclusiveEndDay: Boolean(r.inclusiveEndDay), source: k && k.durationYears === r.durationYears && k.inclusiveEndDay === Boolean(r.inclusiveEndDay) ? 'CATALOG' : 'ENTERED' });
+        }
+        return send(res, 200, adminDto(v));
+      }
+      if (action === 'activate' && req.method === 'POST') {
+        if (v.status !== 'DRAFT') return problem(res, 409, 'Conflict', `Only a draft can be activated (state ${v.status})`);
+        const missing = a.policies.filter((p) => p.durationYears == null);
+        if (missing.length) return problem(res, 422, 'Unprocessable', 'x', missing.map((p) => ({ stage: 'validity', message: `No validity period for policy ${p.code} (${p.display})` })));
+        if ((a.templateText ?? '').includes('BROKEN')) return problem(res, 422, 'Unprocessable', 'x', [{ stage: 'dry run (all questions YES)', message: 'ERROR Consent.provision: boom' }]);
+        v.status = 'ACTIVE';
+        a.activatedAt = iso();
+        if (body.rememberInCatalog !== false) for (const p of a.policies) if (p.source === 'ENTERED' && !catalog.has(p.code)) catalog.set(p.code, { code: p.code, display: p.display, durationYears: p.durationYears, inclusiveEndDay: p.inclusiveEndDay, updatedAt: iso() });
+        if (body.retireOthers) for (const o of versions) if (o !== v && o.status === 'ACTIVE' && o.templateKey === v.templateKey) o.status = 'RETIRED';
+        return send(res, 200, { version: adminDto(v), blocks: FORM.blocks.length, questions: FORM.blocks.filter((b) => b.type === 'QUESTION').length, dryRuns: ['all questions YES: valid', 'only mandatory questions YES: valid'], warnings: [] });
+      }
+      if (action === 'retire' && req.method === 'POST') {
+        if (v.status === 'DRAFT') return problem(res, 409, 'Conflict', 'A draft cannot be retired, delete it instead');
+        v.status = 'RETIRED';
+        return send(res, 200, adminDto(v));
+      }
+      if (action === 'reactivate' && req.method === 'POST') {
+        if (v.status !== 'RETIRED') return problem(res, 409, 'Conflict', `Only a retired version can be reactivated (state ${v.status})`);
+        v.status = 'ACTIVE';
+        return send(res, 200, adminDto(v));
+      }
+      if (action === 'copy' && req.method === 'POST') {
+        const id = `fv-${++nextVersion}`;
+        const c = { id, templateKey: v.templateKey, status: 'DRAFT', createdAt: iso() };
+        versions.push(c);
+        adminInfo.set(id, { ...a, policies: a.policies.map((p) => ({ ...p, source: 'ENTERED' })), activatedAt: null, createdFrom: v.id });
+        return send(res, 201, { version: adminDto(c), warnings: [] });
+      }
+      if (action === 'preview' && req.method === 'GET') {
+        return send(res, 200, { sessionId: 'preview', templateKey: FORM.templateKey, headerHtml: FORM.headerHtml, titleHtml: FORM.titleHtml, blocks: FORM.blocks.slice(0, 3).map((b) => ({ ...b, titleHtml: b.titleHtml.replaceAll('{{institution}}', 'Musterklinik'), textHtml: b.textHtml.replaceAll('{{institution}}', 'Musterklinik') })) });
+      }
+    }
+    if (path === '/admin/policy-validity') {
+      if (req.method === 'GET') return send(res, 200, [...catalog.values()].sort((x, y) => x.code.localeCompare(y.code)));
+      if (req.method === 'PUT') {
+        if (!body.code?.trim()) return problem(res, 400, 'Bad Request', 'code is required');
+        if (!Number.isInteger(body.durationYears) || body.durationYears < 1 || body.durationYears > 150) return problem(res, 400, 'Bad Request', `${body.code}: durationYears must be between 1 and 150`);
+        const e = { code: body.code.trim(), display: body.display ?? null, durationYears: body.durationYears, inclusiveEndDay: Boolean(body.inclusiveEndDay), updatedAt: iso() };
+        catalog.set(e.code, e);
+        return send(res, 200, e);
+      }
+      if (req.method === 'DELETE') {
+        const code = url.searchParams.get('code');
+        if (!catalog.delete(code)) return problem(res, 404, 'Not Found', 'No catalog entry for policy code ' + code);
+        return send(res, 204);
+      }
+    }
+    if (req.method === 'GET' && path === '/admin/policy-validity/export') return send(res, 200, [...catalog.values()].map(({ updatedAt, ...r }) => r));
+    if (req.method === 'POST' && path === '/admin/policy-validity/import') {
+      const codes = (body.rules ?? []).map((r) => r.code);
+      if (new Set(codes).size !== codes.length) return problem(res, 400, 'Bad Request', 'Invalid policy validity rules: duplicate code');
+      if (body.replace) catalog.clear();
+      for (const r of body.rules ?? []) catalog.set(r.code, { ...r, updatedAt: iso() });
+      return send(res, 200, { imported: codes.length, catalog: [...catalog.values()] });
+    }
+    return problem(res, 404, 'Not Found', `No route for ${req.method} ${path}`);
+  }
+
   const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -128,7 +263,7 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
       const path = url.pathname;
       let m;
 
-      if (req.method === 'GET' && path === '/form-versions') return send(res, 200, versions);
+      if (req.method === 'GET' && path === '/form-versions') return send(res, 200, versions.filter((v) => v.status === 'ACTIVE'));
 
       if (req.method === 'POST' && path === '/sessions') {
         const { formVersionId, patientRef, organizationRef, institutionName, patientName } = body;
@@ -257,6 +392,8 @@ export function createMock({ origin = 'http://localhost:5173' } = {}) {
         s.cancelled = true;
         return send(res, 200, sessionSummary(s));
       }
+
+      if (path.startsWith('/admin/')) return admin(req, res, buf, body, path, url);
 
       if (req.method === 'GET' && path === '/__state') {
         return send(res, 200, { submissions: log.submissions, starts: log.starts, countersigns: log.countersigns, consents: [...sessions.values()].filter((x) => x.consent).length });

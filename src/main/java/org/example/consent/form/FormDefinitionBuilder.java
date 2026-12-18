@@ -59,7 +59,9 @@ public class FormDefinitionBuilder {
                     render(module.getTitle()),
                     render(module.getText()),
                     a.isMandatory(),
-                    a.getOrderNumber()));
+                    a.getOrderNumber(),
+                    module.getLabel(),
+                    module.getShortText()));
         }
 
         return new FormDefinition(templateKey, render(template.getHeader()), render(template.getTitle()), blocks);

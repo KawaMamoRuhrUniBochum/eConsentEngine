@@ -20,7 +20,7 @@ as proof of what was signed.
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
-7. [Form versions: uploading templates and profiles](#form-versions-uploading-templates-and-profiles)
+7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [REST API](#rest-api)
 9. [Status model](#status-model)
 10. [Security notes](#security-notes)
@@ -128,6 +128,7 @@ No backend at hand? `npm run mock` starts a stand-in API on port 8080 for trying
 | **Neue Einwilligung** | Start a session for a patient and hand the tablet over. |
 | **Einwilligungen** | All consents, newest first. Filter: waiting for countersignature, complete, error. Search by name, patient reference or number. The badge counts consents waiting for the countersignature. Refreshes every 30 seconds. |
 | **Offene Sitzungen** | Sessions that were started but not submitted: open again on this tablet, copy the link, cancel. |
+| **Administration** | Upload templates and profiles, enter the validity period of every policy, activate, retire or copy form versions, maintain the policy validity catalog (see [Administration](#administration-form-versions-and-policy-validity)). |
 | **PDF prüfen** | Upload a PDF and see whether these exact bytes were created by this system. |
 | **Einstellungen** | Name and function of the person working on this device (prefilled in the countersignature). Stored only in this browser. |
 
@@ -161,6 +162,7 @@ or a command line argument (`--econsent.session-ttl-minutes=30`).
 | `spring.servlet.multipart.max-file-size` | `10MB` | Upload limit for templates, profiles and PDFs to check. |
 | `econsent.session-ttl-minutes` | `60` | How long a started session stays valid. |
 | `econsent.bootstrap.enabled` | `true` | Registers the two bundled templates at start (the store is empty after every restart). Set `false` to start with no form versions and upload your own. |
+| `econsent.catalog.seed-defaults` | `true` | Fills an empty validity catalog from the bundled `policy-validity-rules.json` at start. |
 | `econsent.seal.keystore` | empty | PKCS#12 file with the institution's certificate. Empty means: PDFs are **not sealed**. |
 | `econsent.seal.password` | empty | Keystore password. Use `${SEAL_PASSWORD}` and an environment variable. |
 | `econsent.seal.alias` | first key | Which key in the keystore to use. |
@@ -215,19 +217,45 @@ What the hash and seal prove: *this institution created exactly this document at
 They do not prove the patient's identity; record how identity was checked. Details and the checks to do once
 (veraPDF, Adobe Reader) are in [`docs/pdf-and-seal.md`](docs/pdf-and-seal.md).
 
-## Form versions: uploading templates and profiles
+## Administration: form versions and policy validity
 
-A form version is a gICS exchange-format template (JSON) plus an MII `StructureDefinition` profile (JSON).
+A form version is a gICS exchange-format template (JSON), an MII `StructureDefinition` profile (JSON) and the **validity period of every policy** the template uses.
+The validity is entered by the admin, not read from a fixed file, because it changes over time. Menu **Administration**.
 
-* **Bundled:** the MII Broad Consent templates 1.7.b (with PROM module) and 1.6.d are registered at start
-  (`econsent.bootstrap.enabled`).
-* **Upload:** `POST /form-versions` (multipart: `template`, `profile`, optional `sourceReference`) in Swagger,
-  or run request 0 in [`docs/requests.http`](docs/requests.http) from the IntelliJ HTTP client.
-  The upload runs two dry runs (all answers "Ja", and only the mandatory ones "Ja") through the whole engine
-  including FHIR validation. Result: `201` with the new version and the warnings, or `422` with the problems
-  (nothing is stored). Profile files for other MII versions (1.0.8, 1.0.9, 1.1.0) are in `src/main/resources`.
-* **Retire:** `POST /form-versions/{id}/retire` removes a version from the list of startable forms; consents already made keep working.
-* A version is never edited. A new template version is a new upload.
+### Uploading a new form (draft, validity, activation)
+
+1. **Upload** template and profile (Administration, "Neues Formular hochladen"). The system stores a **draft** and lists every policy of the template
+   (the policy codes, i.e. the OIDs, with the modules that use them). A policy that is in the catalog gets its period from there ("aus Katalog");
+   a policy that is **not** in the catalog is marked **"fehlt"** (red).
+2. **Enter the validity** (years, and whether the end day is included) for every policy that is missing. Catalog values can be changed for this form.
+   A draft is never offered to a tablet.
+3. **Prüfen und aktivieren.** Activation is only possible when every policy has a period. The engine then builds test consents with exactly these periods
+   (two dry runs: all answers "Ja", and only the mandatory ones "Ja") and validates them against the uploaded profile.
+   On any problem the draft stays a draft and the problems are listed. Optional: retire the other active versions of the same template, and remember newly entered
+   values in the catalog.
+4. A **preview** shows the form as the tablet would show it.
+
+### Rules
+
+* Validity of an active version is **frozen**. Changing the catalog later never changes an existing version or an existing consent.
+  To change a period, use **"Neue Version daraus"** (copy to a new draft), change the value, activate, and retire the old version.
+* **Retire / reactivate:** a retired version is no longer offered for new sessions; sessions and consents already made keep working.
+* **Drafts** can be deleted. Active and retired versions are never deleted, consents refer to them.
+* Uploading the same files again shows a warning that they already exist as a version.
+* Versions made before this feature (none, unless you kept data) use the engine's built-in default rules.
+
+### Policy validity catalog (Administration, "Gültigkeiten")
+
+The catalog holds the default period per policy code. At the first start it is filled from `src/main/resources/policy-validity-rules.json`
+(`econsent.catalog.seed-defaults=false` disables this). After that the admin maintains it: add, change, delete, **export** and **import**
+(same JSON format as the file; import checks the whole file first and can replace the catalog). The catalog is in memory like the other data.
+
+### Bundled forms and the one-step upload
+
+* The MII Broad Consent templates 1.7.b (with PROM module) and 1.6.d are registered at start (`econsent.bootstrap.enabled`), using the catalog.
+* `POST /form-versions` (multipart: `template`, `profile`, optional `templateKey`) uploads and activates in one step. It is refused with `422`
+  (stage `validity`) when a policy is not in the catalog; use the draft flow then. Request examples: [`docs/requests.http`](docs/requests.http).
+* Profile files for other MII versions (1.0.8, 1.0.9, 1.1.0) are in `src/main/resources`.
 
 ## REST API
 
@@ -239,6 +267,16 @@ Interactive documentation: `http://localhost:8080/swagger-ui.html`. Errors are R
 | `GET` | `/form-versions` | Active form versions. |
 | `POST` | `/form-versions` | Upload and check template + profile (multipart). |
 | `POST` | `/form-versions/{id}/retire` | Retire a version. |
+| `GET` | `/admin/form-versions` | All versions (draft, active, retired) with policies and validity. |
+| `POST` | `/admin/form-drafts` | Upload template + profile as a draft (multipart). Lists policies, marks missing validity. |
+| `PUT` | `/admin/form-versions/{id}/validity` | Enter validity (`rules`: code, durationYears, inclusiveEndDay) on a draft. |
+| `POST` | `/admin/form-versions/{id}/activate` | Check with the engine and activate (`retireOthers`, `rememberInCatalog`). `422` while a validity is missing. |
+| `POST` | `/admin/form-versions/{id}/copy` | New draft from an existing version, to change its validity. |
+| `POST` | `/admin/form-versions/{id}/retire`, `/reactivate` | Take out of use / back into use. |
+| `DELETE` | `/admin/form-versions/{id}` | Delete a draft. |
+| `GET` | `/admin/form-versions/{id}/preview` | The form as the tablet shows it. |
+| `GET`, `PUT`, `DELETE` | `/admin/policy-validity` | Catalog of validity per policy code (`DELETE ?code=`). |
+| `GET`, `POST` | `/admin/policy-validity/export`, `/import` | Rules file in the format of `policy-validity-rules.json`. |
 | `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`). |
 | `GET` | `/sessions` | All sessions, newest first, with state `OPEN`, `EXPIRED`, `SUBMITTED`, `CANCELLED`. |
 | `GET` | `/sessions/{id}/form` | The form for the tablet (text blocks and questions, institution filled in). |
@@ -282,14 +320,14 @@ Session state      OPEN | EXPIRED | SUBMITTED | CANCELLED
 ## Tests
 
 ```powershell
-mvn clean test                  # backend, about 180 tests, 1 minute
+mvn clean test                  # backend, about 200 tests, 1 minute
 cd frontend
 npm test                        # frontend logic: answers, API client, storage, signature geometry, routes, staff helpers
 ```
 
 Highlights: `FormToConsentIntegrationTest` (template to validated FHIR across profile versions, including narrative equals form text),
 `SubmissionMapperTest` (all rejection codes), `SessionServiceTest`, `ConsentServiceTest` (countersignature, list, races),
-`ConsentPdfServiceTest` (hash, write-once, verify), `PdfLayoutTest`, `PdfBoxConsentRendererTest` and `DssPdfSealerTest`
+`ConsentPdfServiceTest` (hash, write-once, verify, readable names), `AdminDraftFlowTest` (draft, missing validity, activation, copy, catalog), `TemplatePolicyScannerTest`, `PdfLayoutTest`, `PdfBoxConsentRendererTest` and `DssPdfSealerTest`
 (real PDF and real seal with a throw-away certificate).
 
 The screens are not covered by `npm test`; they were driven in Chromium against `frontend/mock/server.mjs`.
@@ -342,7 +380,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 ## Known limits
 
 * In-memory storage only; PostgreSQL (with Flyway) is the next storage step.
-* No staff login, roles or audit log.
+* No staff login, roles or audit log. This includes the **Administration** pages: anybody who can reach the server can change form versions and validity. Keep the server on `127.0.0.1` until a login exists.
 * No delivery to a target FHIR server and no gICS mapping yet. The signatures and the PDF are stored with the consent but are not yet
   part of the FHIR `Consent`; a separate resource (for example `Provenance` or `DocumentReference` carrying the PDF hash) is planned for delivery.
   Only `COMPLETE` consents should be delivered.

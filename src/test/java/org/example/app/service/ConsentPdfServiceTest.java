@@ -158,6 +158,21 @@ class ConsentPdfServiceTest {
     }
 
     @Test
+    @DisplayName("answers use the readable name from the template, not the technical module name")
+    void readableNames() {
+        FormBlock label = new FormBlock(BlockType.QUESTION, "k", "PATDAT_erheben_speichern_nutzen", "", "", true, 1,
+                "Patientendaten erheben, speichern, nutzen", null);
+        assertEquals("Patientendaten erheben, speichern, nutzen", ConsentPdfService.readableName(label));
+        FormBlock title = new FormBlock(BlockType.QUESTION, "k", "TECH", "<h3 style=\"x\">5. <b>Geltungsdauer</b></h3>", "", false, 1,
+                "Label", "Kurz");
+        assertEquals("5. Geltungsdauer", ConsentPdfService.readableName(title));
+        FormBlock plain = new FormBlock(BlockType.QUESTION, "k", "TECH", "", "", false, 1);
+        assertEquals("TECH", ConsentPdfService.readableName(plain));
+        FormBlock lng = new FormBlock(BlockType.QUESTION, "k", "TECH", "x".repeat(400), "", false, 1);
+        assertEquals(160, ConsentPdfService.readableName(lng).length());
+    }
+
+    @Test
     @DisplayName("the PDF is created once: later calls return the same bytes and do not render again")
     void immutable() {
         ConsentPdfService svc = pdfService(new NoPdfSealer());

@@ -20,5 +20,8 @@ public class InMemoryFormVersionStore implements FormVersionStore {
     public synchronized Optional<FormVersion> find(String id) { return Optional.ofNullable(byId.get(id)); }
 
     @Override
+    public synchronized void delete(String id) { byId.remove(id); }
+
+    @Override
     public synchronized List<FormVersion> findAll() { return new ArrayList<>(byId.values()); }
 }

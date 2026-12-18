@@ -7,7 +7,7 @@ public class MissingPolicyPeriodException extends IllegalStateException {
 
     public MissingPolicyPeriodException(String policyCode, String detail) {
         super("No validity rule for policy code " + policyCode + (detail == null ? "" : " (" + detail + ")")
-                + ". Add it to policy-validity-rules.json.");
+                + ". Enter its validity period in the admin area (policy validity).");
         this.policyCode = policyCode;
     }
 

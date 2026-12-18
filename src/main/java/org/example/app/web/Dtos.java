@@ -54,4 +54,32 @@ public final class Dtos {
     public record PdfInfoDto(String consentId, String sha256, boolean sealed, String sealDescription, Instant createdAt, int size) { }
 
     public record VerifyResultDto(boolean known, String sha256, String consentId, Instant createdAt, boolean sealed) { }
+
+    // ---- admin ----
+
+    public record PolicyValidityDto(String code, String display, Integer durationYears, Boolean inclusiveEndDay,
+                                    List<String> modules, String source) { }
+
+    /** A form version as the admin sees it. missingCount > 0 blocks activation. legacyRules: made before per-version validity. */
+    public record AdminFormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt,
+                                      Instant activatedAt, String createdFrom, String templateSha256, String profileSha256,
+                                      List<PolicyValidityDto> policies, int missingCount, boolean readyToActivate,
+                                      boolean legacyRules) { }
+
+    public record AdminDraftDto(AdminFormVersionDto version, List<String> warnings) { }
+
+    public record AdminActivationDto(AdminFormVersionDto version, int blocks, int questions,
+                                     List<String> dryRuns, List<String> warnings) { }
+
+    public record ValidityEntryRequest(String code, String display, Integer durationYears, Boolean inclusiveEndDay) { }
+
+    public record SetValidityRequest(List<ValidityEntryRequest> rules) { }
+
+    public record ActivateRequest(Boolean retireOthers, Boolean rememberInCatalog) { }
+
+    public record CatalogEntryDto(String code, String display, int durationYears, boolean inclusiveEndDay, Instant updatedAt) { }
+
+    public record ImportRulesRequest(List<ValidityEntryRequest> rules, Boolean replace) { }
+
+    public record ImportResultDto(int imported, List<CatalogEntryDto> catalog) { }
 }

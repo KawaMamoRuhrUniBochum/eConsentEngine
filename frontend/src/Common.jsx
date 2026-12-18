@@ -29,3 +29,18 @@ export function SignatureImage({ sig, alt }) {
   if (!sig?.imageBase64 || !SAFE_FORMATS.has(sig.format)) return <span className="muted">Keine Unterschrift</span>;
   return <img className="sig-img" alt={alt} src={`data:${sig.format};base64,${sig.imageBase64}`} />;
 }
+
+/** Second menu of the admin pages. */
+export function AdminNav({ current }) {
+  const items = [
+    { href: '#/admin', name: 'forms', label: 'Formulare' },
+    { href: '#/admin/validity', name: 'validity', label: 'Gültigkeiten (Katalog)' },
+  ];
+  return (
+    <nav className="subnav no-print" aria-label="Administration">
+      {items.map((i) => (
+        <a key={i.name} href={i.href} aria-current={current === i.name ? 'page' : undefined} data-testid={`admin-nav-${i.name}`}>{i.label}</a>
+      ))}
+    </nav>
+  );
+}

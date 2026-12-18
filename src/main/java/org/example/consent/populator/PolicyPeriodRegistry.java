@@ -78,7 +78,7 @@ public final class PolicyPeriodRegistry {
 
     public Set<String> codes() { return byCode.keySet(); }
 
-    static String normalize(String code) {
+    public static String normalize(String code) {
         if (code == null) return null;
         String c = code.trim();
         if (c.regionMatches(true, 0, OID_PREFIX, 0, OID_PREFIX.length())) {

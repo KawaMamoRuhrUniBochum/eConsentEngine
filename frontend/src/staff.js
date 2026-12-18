@@ -13,6 +13,10 @@ export function routeOf(hash) {
   if (/^#\/sessions\/?$/.test(h)) return { name: 'sessions' };
   if (/^#\/settings\/?$/.test(h)) return { name: 'settings' };
   if (/^#\/verify\/?$/.test(h)) return { name: 'verify' };
+  m = /^#\/admin\/versions\/([^/?#]+)\/?$/.exec(h);
+  if (m) return { name: 'adminVersion', id: decodeURIComponent(m[1]) };
+  if (/^#\/admin\/validity\/?$/.test(h)) return { name: 'adminValidity' };
+  if (/^#\/admin\/?$/.test(h)) return { name: 'admin' };
   return { name: 'start' };
 }
 

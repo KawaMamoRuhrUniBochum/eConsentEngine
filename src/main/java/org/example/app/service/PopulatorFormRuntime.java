@@ -11,6 +11,11 @@ import org.example.consent.loader.ConsentTemplateLoader;
 import org.example.consent.model.ExchangeFormatDefinition;
 import org.example.consent.populator.ConsentPopulator;
 import org.example.consent.populator.ConsentRequest;
+import org.example.consent.config.FhirConsentConfig;
+import org.example.consent.populator.PolicyPeriodLoader;
+import org.example.consent.populator.PolicyPeriodRegistry;
+import org.example.consent.model.PolicyPeriod;
+import org.example.app.domain.PolicyValidity;
 import org.example.consent.submission.SessionContext;
 import org.example.tools.FhirResourceLoader;
 import org.example.validation.FhirValidatorService;
@@ -153,7 +158,20 @@ public class PopulatorFormRuntime implements FormRuntime {
         loader.getPrePopulatedSupport().addStructureDefinition(miiSnapshot);
 
         ExchangeFormatDefinition template = new ConsentTemplateLoader().loadFromString(version.getTemplateJson());
-        return new Engine(new ConsentPopulator(template), miiSnapshot, new FhirValidatorService(fhirContext, chain));
+        return new Engine(new ConsentPopulator(template, new FhirConsentConfig(), registryOf(version)), miiSnapshot, new FhirValidatorService(fhirContext, chain));
+    }
+
+    /**
+     * The validity periods of this form version. A version made before the admin area has none stored and uses the
+     * bundled policy-validity-rules.json. Rows without values (a draft that is still being completed) are left out,
+     * so a draft can be previewed; activation requires every row to be complete.
+     */
+    static PolicyPeriodRegistry registryOf(FormVersion version) {
+        List<PolicyPeriod> rules = new ArrayList<>();
+        for (PolicyValidity v : version.getValidity()) {
+            if (v.isComplete()) rules.add(new PolicyPeriod(v.code(), v.display(), v.durationYears(), v.inclusiveEndDay()));
+        }
+        return rules.isEmpty() ? PolicyPeriodLoader.loadDefault() : PolicyPeriodRegistry.of(rules);
     }
 
     private static String sha256(String text) {

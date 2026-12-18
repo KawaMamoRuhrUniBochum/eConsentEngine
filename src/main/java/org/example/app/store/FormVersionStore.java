@@ -10,4 +10,6 @@ public interface FormVersionStore {
     Optional<FormVersion> find(String id);
     /** In order of creation. */
     List<FormVersion> findAll();
+    /** Removes a version (only drafts are ever removed). */
+    void delete(String id);
 }

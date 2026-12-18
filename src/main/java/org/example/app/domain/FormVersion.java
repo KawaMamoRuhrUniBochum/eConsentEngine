@@ -5,11 +5,13 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 
 /**
- * One usable consent form: a template together with the profile it is validated against.
- * The uploaded files are stored as they were uploaded, with their SHA-256, so a version never changes.
- * Only the status can change (ACTIVE to RETIRED).
+ * One usable consent form: a template together with the profile it is validated against and the validity
+ * periods of its policies. The uploaded files are stored as they were uploaded, with their SHA-256.
+ * Files and validity of an ACTIVE version never change (a change is a new version). While the version is a
+ * DRAFT the admin completes the validity table. The status can change (DRAFT to ACTIVE, ACTIVE to RETIRED and back).
  */
 public final class FormVersion {
     private final String id;
@@ -20,6 +22,9 @@ public final class FormVersion {
     private final String profileSha256;
     private final Instant createdAt;
     private volatile FormVersionStatus status;
+    private volatile List<PolicyValidity> validity = List.of();
+    private volatile Instant activatedAt;
+    private volatile String createdFrom;
 
     public FormVersion(String id, String templateKey, String templateJson, String profileJson,
                        FormVersionStatus status, Instant createdAt) {
@@ -31,6 +36,7 @@ public final class FormVersion {
         this.profileSha256 = sha256(profileJson);
         this.status = status != null ? status : FormVersionStatus.ACTIVE;
         this.createdAt = createdAt;
+        if (this.status == FormVersionStatus.ACTIVE) this.activatedAt = createdAt;
     }
 
     public String getId() { return id; }
@@ -43,6 +49,22 @@ public final class FormVersion {
     public FormVersionStatus getStatus() { return status; }
     public void setStatus(FormVersionStatus status) { this.status = status; }
     public boolean isActive() { return status == FormVersionStatus.ACTIVE; }
+    public boolean isDraft() { return status == FormVersionStatus.DRAFT; }
+
+    /** Validity per policy of the template. Empty for versions made before the admin area existed (engine default rules apply). */
+    public List<PolicyValidity> getValidity() { return validity; }
+    public void setValidity(List<PolicyValidity> validity) { this.validity = validity == null ? List.of() : List.copyOf(validity); }
+
+    public Instant getActivatedAt() { return activatedAt; }
+    public void setActivatedAt(Instant activatedAt) { this.activatedAt = activatedAt; }
+
+    /** Id of the version this one was copied from, or null. */
+    public String getCreatedFrom() { return createdFrom; }
+    public void setCreatedFrom(String createdFrom) { this.createdFrom = createdFrom; }
+
+    public List<PolicyValidity> missingValidity() {
+        return validity.stream().filter(v -> !v.isComplete()).toList();
+    }
 
     private static String require(String v, String name) {
         if (v == null || v.isBlank()) throw new IllegalArgumentException(name + " is required");
