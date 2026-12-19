@@ -23,7 +23,7 @@ const FORM = JSON.parse(readFileSync(join(here, 'form-1.7.b.json'), 'utf8'));
 // Default is auth 'off' (everybody is an administrator), so the older tests need no login.
 // Test users (password in every case 'correct horse battery'): admin (ADMIN), staff (STAFF), doctor (DOCTOR),
 // auditor (AUDITOR), multi (STAFF+DOCTOR), newbie (STAFF, must change the password at the first login).
-export function createMock({ origin = 'http://localhost:5173', delivery = 'none', auth = 'off' } = {}) {
+export function createMock({ origin = 'http://localhost:5173', delivery = 'none', auth = 'off', oidc = { authority: 'http://localhost:8180/realms/econsent', clientId: 'econsent-app', scope: 'openid profile' } } = {}) {
   const PW = 'correct horse battery';
   const mkUser = (username, displayName, roles, extra = {}) => ({ id: `u-${username}`, username, displayName, password: PW, roles, enabled: true, mustChangePassword: false, failedLogins: 0, lockedUntil: null, createdAt: new Date().toISOString(), lastLoginAt: null, ...extra });
   const users = new Map([
@@ -323,7 +323,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-CSRF-Token' });
+      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-CSRF-Token, Authorization' });
       return res.end();
     }
     const chunks = [];
@@ -341,7 +341,25 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       // ---- login (same behaviour as the Java RequestGate) ----
       const cookieToken = /(?:^|;\s*)econsent_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
       let actor = null;
-      if (auth === 'off') {
+      if (req.method === 'GET' && path === '/auth/config') return send(res, 200, { mode: auth, oidc: auth === 'oidc' ? oidc : null });
+      if (auth === 'oidc') {
+        // like the Java gate in oidc mode: Bearer token, no cookie, no CSRF; the test token is an unsigned JWT
+        const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+        let claims = null;
+        try { claims = bearer ? JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url').toString('utf8')) : null; } catch { claims = null; }
+        if (claims && claims.exp && claims.exp * 1000 < Date.now()) claims = null;
+        const rule = decide(req.method, path);
+        if (path === '/admin/users' || path.startsWith('/admin/users/') || path === '/auth/password') return problem(res, 404, 'NOT_FOUND', 'Users are managed in Keycloak.');
+        if (rule === undefined) return problem(res, 404, 'NOT_FOUND', 'No such endpoint.');
+        if (rule !== null) {
+          if (!claims) return send(res, 401, { status: 401, title: 'UNAUTHENTICATED', detail: 'Please sign in.', code: 'UNAUTHENTICATED' }, { 'Content-Type': 'application/problem+json' });
+          actor = { username: claims.preferred_username, displayName: claims.name ?? claims.preferred_username, roles: (claims.realm_access?.roles ?? []).map((r) => r.toUpperCase()), mustChangePassword: false };
+          if (rule !== '*' && !actor.roles.some((r) => rule.includes(r))) { logAudit(actor.username, path, 'DENIED', 'role missing'); return send(res, 403, { status: 403, title: 'FORBIDDEN', detail: 'Your role is not allowed to do this.', code: 'FORBIDDEN' }, { 'Content-Type': 'application/problem+json' }); }
+          if (req.method === 'GET' && path === '/auth/me') return send(res, 200, { username: actor.username, displayName: actor.displayName, roles: actor.roles, csrfToken: null, mustChangePassword: false, mode: 'oidc' });
+          if (req.method === 'POST' && path === '/auth/logout') { logAudit(actor.username, 'auth.logout', 'SUCCESS'); res.writeHead(204); return res.end(); }
+          if (!path.startsWith('/auth/') && path !== '/admin/delivery') logAudit(actor.username, `${req.method} ${path}`.replace(/^GET \/consents$/, 'consent.list'), 'SUCCESS');
+        }
+      } else if (auth === 'off') {
         if (req.method === 'GET' && path === '/auth/me') return send(res, 200, { username: 'auth-off', displayName: 'Anmeldung aus', roles: ['ADMIN', 'STAFF', 'DOCTOR', 'AUDITOR'], csrfToken: null, mustChangePassword: false, mode: 'off' });
       } else {
         const rule = decide(req.method, path);

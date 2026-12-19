@@ -19,7 +19,7 @@ as proof of what was signed.
 3. [Quick start](#quick-start)
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
-   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log))
+   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect))
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
@@ -281,6 +281,60 @@ calls that change something are refused there; use the app.
 **Forgot the only admin password.** Start once with `--econsent.auth.mode=off`, open **Benutzer**, set a new start password for the admin, stop, start normally.
 (Or, with PostgreSQL and the application stopped, delete all rows of `auth_session` and `app_user`: the next start creates a new `admin` with the configured or a random password. Do this only if no other users matter.)
 
+## Login with Keycloak (OpenID Connect)
+
+`econsent.auth.mode=oidc` replaces the local login by Keycloak (or any OpenID Connect provider that issues RS256 JWT access tokens). Users, passwords, two-factor login and
+lockouts are then managed **in Keycloak**; the app only maps Keycloak roles to its four roles.
+
+**How it works.** The staff app sends the person to Keycloak (authorization code flow with PKCE, public client `econsent-app`), receives the tokens, and sends the access token as
+`Authorization: Bearer ...` with every call. The backend does not trust the app: it checks the signature itself with the keys of Keycloak (`jwks`), the issuer, the expiry,
+and that the token was issued for this client (`audience`, or `azp` = client id). Only RS256 is accepted (`none` and HS256 are refused). The app renews the access token shortly before it ends;
+when Keycloak ends the session, the login page appears. The patient tablet route needs no login in any mode.
+
+**Try it with Docker.**
+
+```powershell
+$env:KEYCLOAK_ADMIN_PASSWORD = "choose-a-password"
+docker compose -f docker-compose.keycloak.yml up -d        # Keycloak on http://localhost:8180, realm "econsent" is imported
+```
+
+Start the backend with the profile `oidc` (IntelliJ: *Active profiles* = `oidc`, or `--spring.profiles.active=oidc`) and open `http://localhost:5173`. Click **Mit Keycloak anmelden**.
+The realm has the roles `ADMIN`, `STAFF`, `DOCTOR`, `AUDITOR` and four sample users `kc-admin`, `kc-staff`, `kc-doctor`, `kc-auditor`, each with the temporary password `Change-me-12345`
+(Keycloak asks for a new one at the first login). **Development only**: `start-dev`, no HTTPS, data is not kept when the container is removed. The sample users must be deleted for real use.
+Give every user a first and last name in Keycloak: the printed informing person is the token claim `name`.
+
+**Settings** (`econsent.auth.oidc.*`):
+
+| Property | Default | Meaning |
+| :--- | :--- | :--- |
+| `issuer-uri` | (required) | Exactly the `iss` of the tokens, e.g. `http://localhost:8180/realms/econsent`. |
+| `client-id` | `econsent-app` | Public client of the app. |
+| `authority` | = `issuer-uri` | Address the browser uses (set it when browser and backend reach Keycloak under different names; `issuer-uri` must still equal the token `iss`). |
+| `jwks-uri` | found by discovery | Address of the signing keys. Keys are cached 10 minutes and fetched again when a token names an unknown key (at most every 30 s). |
+| `audience` | empty | If set, the token `aud` must contain it. If empty, the token `azp` must equal `client-id`. |
+| `scope` | `openid profile` | Scopes the app asks for. |
+| `roles-claim` | `realm_access.roles` | Dotted path of the role list in the access token (client roles: `resource_access.econsent-app.roles`). |
+| `role-map` | empty | Extra mappings `KeycloakRole=ROLE,...`, e.g. `Aufnahme=STAFF,Oberarzt=DOCTOR`. Without it `ADMIN`, `STAFF`, `DOCTOR`, `AUDITOR`, their lower-case form and `econsent-admin` ... are understood. |
+| `username-claim` / `name-claim` | `preferred_username` / `name` | Used for the audit log and as the name of the countersigning person. |
+| `clock-skew-seconds` | `60` | Tolerance for `exp` and `nbf`. |
+| `http-timeout-seconds` | `5` | Timeout when the backend fetches the keys. |
+
+CORS (`econsent.cors.allowed-origins`) must contain the app address; in Keycloak the client needs that address as redirect URI and web origin (the imported realm has `http://localhost:5173`).
+
+**What is different from `local` mode.**
+
+* No cookie and no CSRF token (a Bearer token is not sent by the browser on its own). Cookies are ignored in this mode.
+* **Benutzer** is hidden and `/admin/users`, `/auth/password` answer `404`: manage people in Keycloak. A person without any known role can sign in but sees no page and gets `403`.
+* The audit log writes one `auth.login` line per Keycloak session (the claim `sid`), not one per call. Failed logins happen in Keycloak and are logged there.
+* Signing out also ends the Keycloak session. A person who is disabled or whose roles change in Keycloak keeps the old roles until the access token ends (default 5 minutes in the sample realm).
+
+**Before real use:** run Keycloak with HTTPS and a real database (not `start-dev`), set the app and the backend to `https` addresses, keep `server.address` on the loopback address or behind a proxy that terminates TLS,
+and consider short token lifetimes. The app keeps its tokens in `sessionStorage` (gone when the tab closes) which is the usual choice for a single-page app without its own server side session; a cross-site scripting hole would expose them,
+so keep the app free of third-party scripts.
+
+**Status of the tests.** The token checks and role mapping are unit tested with generated RSA keys, the app flow was driven in Chromium against a *fake* Keycloak, and the realm file was only checked as JSON.
+It has not been run against a real Keycloak yet: if the import or the first login fails, see the table below.
+
 ## Electronic seal and PDF
 
 Without a certificate the system creates the PDF and its hash but **does not seal it**; the detail page says
@@ -509,7 +563,7 @@ npm test                        # frontend logic: answers, API client, storage, 
 Highlights: `FormToConsentIntegrationTest` (template to validated FHIR across profile versions, including narrative equals form text),
 `SubmissionMapperTest` (all rejection codes), `SessionServiceTest`, `ConsentServiceTest` (countersignature, list, races),
 `ConsentPdfServiceTest` (hash, write-once, verify, readable names), `AdminDraftFlowTest` (draft, missing validity, activation, copy, catalog), `TemplatePolicyScannerTest`, `PdfLayoutTest`, `PdfBoxConsentRendererTest` and `DssPdfSealerTest`
-(real PDF and real seal with a throw-away certificate), `AuthServiceTest` and `AccessAndGateTest` (login, lockout, timeouts, CSRF, the role matrix, audit entries, last-admin guard).
+(real PDF and real seal with a throw-away certificate), `AuthServiceTest` and `AccessAndGateTest` (login, lockout, timeouts, CSRF, the role matrix, audit entries, last-admin guard), `OidcTest` (token signature, expiry, issuer, audience, key rotation, role mapping, the gate in oidc mode).
 
 The screens are not covered by `npm test`; they were driven in Chromium against `frontend/mock/server.mjs`.
 
@@ -567,6 +621,12 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | `403 CSRF` | The page was open from before a restart or login in another tab. Reload the page. |
 | Start fails: `econsent.auth.mode=off is only allowed while server.address is a loopback address` | Intended: no login is only allowed on this computer. |
 | Browser cannot log in from another address | The login cookie is `SameSite=Strict` and CORS allows only `econsent.cors.allowed-origins`; open the app on `http://localhost:5173`. |
+| Keycloak: "Invalid parameter: redirect_uri" | The app is not opened on exactly `http://localhost:5173/`, or the client in Keycloak lacks that redirect URI. |
+| Keycloak login works but every call is `401` | The backend refused the token. Look at the backend log: issuer differs from `issuer-uri` (the `iss` is exactly what Keycloak's address was when the token was issued, e.g. `localhost` vs `127.0.0.1`), token expired, wrong audience, or the keys cannot be fetched. |
+| Signed in, but "no access" everywhere | The token has none of the four roles. Give the user a realm role `ADMIN`/`STAFF`/`DOCTOR`/`AUDITOR`, or map your own names with `role-map`, or set `roles-claim` for client roles. |
+| Browser console: CORS error on the token call | Add the app address as *Web origin* of the client `econsent-app` in Keycloak. |
+| Start fails: `econsent.auth.oidc.issuer-uri is required` | Mode `oidc` without the setting; use the profile `oidc` or set it. |
+| Keycloak container does not start: `KEYCLOAK_ADMIN_PASSWORD` | Set the environment variable before `docker compose -f docker-compose.keycloak.yml up`. |
 | Data gone after restart | `econsent.storage` is `memory` (default). Use `postgres`, see [Storage](#storage-memory-or-postgresql). |
 | Start fails: "The database cannot be reached" | PostgreSQL is not running, or `econsent.db.url`, user or `ECONSENT_DB_PASSWORD` is wrong. Start it with `docker compose up -d` and check `docker compose ps`. |
 | Start fails: "The database migration failed" | The schema was changed by hand or a migration file was edited. Migrations are never edited after they ran; restore a backup or use a new empty database. |
@@ -577,7 +637,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 
 * With `econsent.storage=memory` (default) all data is lost on restart; use `postgres` for real use.
 * Form versions, consents and PDFs are never deleted by the application; there is no retention or deletion function yet (needed for GDPR erasure and retention rules).
-* Login is local users only; Keycloak / OpenID Connect (`econsent.auth.mode=oidc`) follows. No self-service password reset (an Admin sets a start password), no two-factor login.
+* Login is either local users or Keycloak (`oidc`). Local mode has no self-service password reset (an Admin sets a start password) and no two-factor login; use Keycloak for those. The Keycloak login was not run against a real Keycloak by the author of this version.
 * The audit log is not tamper-proof against a database administrator and is not exported anywhere; the application never deletes it (no retention function yet).
 * With `econsent.storage=memory` the delivery queue and the consents are lost on restart. With `postgres` they survive: the queue continues where it stopped, and complete consents without a record are queued at the start.
 * The gICS delivery uses SOAP and was tested against a gICS in Docker. gICS refuses a second identical consent ("already exists"); that answer counts as delivered.

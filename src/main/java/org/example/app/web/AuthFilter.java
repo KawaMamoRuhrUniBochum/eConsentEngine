@@ -32,7 +32,7 @@ public class AuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
         String path = req.getRequestURI().substring(req.getContextPath().length());
         String ip = req.getRemoteAddr();
-        RequestGate.Result r = gate.check(req.getMethod(), path, cookie(req), req.getHeader(RequestGate.CSRF_HEADER), ip);
+        RequestGate.Result r = gate.check(req.getMethod(), path, cookie(req), req.getHeader(RequestGate.CSRF_HEADER), bearer(req), ip);
         if (!r.allowed()) {
             res.setStatus(r.status());
             res.setContentType("application/problem+json");
@@ -51,6 +51,11 @@ public class AuthFilter extends OncePerRequestFilter {
             CurrentUser.clear();
             gate.completed(r, req.getMethod(), path, status, ip);
         }
+    }
+
+    static String bearer(HttpServletRequest req) {
+        String h = req.getHeader("Authorization");
+        return h != null && h.regionMatches(true, 0, "Bearer ", 0, 7) ? h.substring(7).trim() : null;
     }
 
     static String cookie(HttpServletRequest req) {

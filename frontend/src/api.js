@@ -42,6 +42,7 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
   // The login is a cookie (HttpOnly, the page cannot read it). State-changing calls also send the CSRF token the server gave at login.
   let csrf = null;
   let onUnauthorized = null;
+  let tokenProvider = null; // with Keycloak: async () => access token (or null); sent as Bearer instead of relying on the cookie
 
   async function request(method, path, body, accept = 'application/json') {
     let res;
@@ -49,6 +50,10 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
       ? { Accept: accept }
       : { Accept: accept, 'Content-Type': 'application/json' };
     if (csrf && method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = csrf;
+    if (tokenProvider && !path.startsWith('/auth/config')) {
+      const token = await tokenProvider();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
     try {
       res = await fetchImpl(baseUrl + path, {
         method,
@@ -86,6 +91,10 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
   return {
     /** Called once when a request other than the login is answered with 401 (the login ran out). */
     setOnUnauthorized: (fn) => { onUnauthorized = fn; },
+    /** Keycloak mode: where the Bearer token comes from. */
+    setTokenProvider: (fn) => { tokenProvider = fn; },
+    /** Public: {mode: 'local'|'oidc'|'off', oidc: {authority, clientId, scope} | null}. */
+    getAuthConfig: async () => (await request('GET', '/auth/config')).data,
     // ---- login ----
     /** Resolves with {username, displayName, roles[], csrfToken, mustChangePassword, mode}. 401 = wrong user name or password, 429 = locked. */
     login: async (username, password) => {

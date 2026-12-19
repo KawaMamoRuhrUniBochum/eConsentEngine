@@ -1,0 +1,52 @@
+{
+  "realm": "econsent",
+  "displayName": "eConsent",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 43200,
+  "roles": {
+    "realm": [
+      { "name": "ADMIN", "description": "eConsent: forms, validity, delivery, audit log" },
+      { "name": "STAFF", "description": "eConsent: start and cancel sessions" },
+      { "name": "DOCTOR", "description": "eConsent: informing person, countersigns" },
+      { "name": "AUDITOR", "description": "eConsent: read only" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "econsent-app",
+      "name": "eConsent staff app",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "redirectUris": ["http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:5173"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*"
+      },
+      "defaultClientScopes": ["web-origins", "profile", "roles", "email"]
+    }
+  ],
+  "users": [
+    { "username": "kc-admin", "enabled": true, "firstName": "Anna", "lastName": "Admin", "email": "kc-admin@example.invalid", "emailVerified": true,
+      "realmRoles": ["ADMIN"], "credentials": [{ "type": "password", "value": "Change-me-12345", "temporary": true }] },
+    { "username": "kc-staff", "enabled": true, "firstName": "Sven", "lastName": "Station", "email": "kc-staff@example.invalid", "emailVerified": true,
+      "realmRoles": ["STAFF"], "credentials": [{ "type": "password", "value": "Change-me-12345", "temporary": true }] },
+    { "username": "kc-doctor", "enabled": true, "firstName": "Dora", "lastName": "Doktor", "email": "kc-doctor@example.invalid", "emailVerified": true,
+      "realmRoles": ["DOCTOR"], "credentials": [{ "type": "password", "value": "Change-me-12345", "temporary": true }] },
+    { "username": "kc-auditor", "enabled": true, "firstName": "Rita", "lastName": "Revision", "email": "kc-auditor@example.invalid", "emailVerified": true,
+      "realmRoles": ["AUDITOR"], "credentials": [{ "type": "password", "value": "Change-me-12345", "temporary": true }] }
+  ]
+}

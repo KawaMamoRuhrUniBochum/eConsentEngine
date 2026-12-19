@@ -1,0 +1,17 @@
+# Login through Keycloak. Start with  --spring.profiles.active=oidc  (IntelliJ: Active profiles = oidc).
+# With this profile users, passwords and roles are managed in Keycloak (see docker-compose.keycloak.yml); the user pages of the app are hidden.
+econsent:
+  auth:
+    mode: oidc
+    oidc:
+      issuer-uri: http://localhost:8180/realms/econsent   # must be exactly the "iss" of the tokens
+      client-id: econsent-app                              # a public client with PKCE (S256)
+      # jwks-uri:                                          # default: found through <issuer>/.well-known/openid-configuration
+      # authority: http://localhost:8180/realms/econsent   # what the browser uses; default = issuer-uri
+      # audience:                                          # empty = the token must have been issued to client-id (azp)
+      # scope: openid profile
+      # roles-claim: realm_access.roles                    # dotted path of the roles in the access token
+      # role-map: Aufnahme=STAFF,Oberarzt=DOCTOR           # extra Keycloak role names (ADMIN, STAFF, DOCTOR, AUDITOR also as econsent-admin ... work without)
+      # username-claim: preferred_username
+      # name-claim: name                                   # printed as the informing person; Keycloak "name" = first + last name
+      # clock-skew-seconds: 60

@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.example.app.auth.AuthService;
 import org.example.app.auth.AuthSettings;
 import org.example.app.auth.CurrentUser;
+import org.example.app.auth.OidcHolder;
 import org.example.app.auth.RequestGate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -19,15 +20,26 @@ import java.time.Duration;
 public class AuthController {
     private final AuthService auth;
     private final AuthSettings settings;
+    private final OidcHolder oidc;
 
-    public AuthController(AuthService auth, AuthSettings settings) {
+    public AuthController(AuthService auth, AuthSettings settings, OidcHolder oidc) {
         this.auth = auth;
         this.settings = settings;
+        this.oidc = oidc;
+    }
+
+    /** Public: the app asks this first, to know whether to show its own login form or to go to Keycloak. */
+    @GetMapping("/config")
+    public AuthDtos.AuthConfigDto config() {
+        if (!oidc.active()) return new AuthDtos.AuthConfigDto(settings.mode(), null);
+        var s = oidc.settings();
+        return new AuthDtos.AuthConfigDto(settings.mode(), new AuthDtos.OidcDto(s.authority(), s.clientId(), s.scope()));
     }
 
     @PostMapping("/login")
     public AuthDtos.MeDto login(@RequestBody AuthDtos.LoginRequest body, HttpServletRequest req, HttpServletResponse res) {
         if (AuthSettings.OFF.equals(settings.mode())) return me();
+        if (AuthSettings.OIDC.equals(settings.mode())) throw new IllegalArgumentException("The login is done at Keycloak (econsent.auth.mode=oidc).");
         AuthService.Login l = auth.login(body.username(), body.password(), req.getRemoteAddr());
         res.addHeader(HttpHeaders.SET_COOKIE, cookie(l.token(), settings.absoluteTimeout()).toString());
         return dto(l.principal());

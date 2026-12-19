@@ -25,7 +25,7 @@ export { routeOf };
 
 function Page({ route }) {
   const auth = useAuth();
-  if (auth && !canView(route.name, auth.user.roles)) {
+  if (auth && (!canView(route.name, auth.user.roles) || (route.name === 'adminUsers' && auth.user.mode === 'oidc'))) {
     return (
       <main className="page staffpage" data-testid="no-access">
         <h1 className="page-title">Kein Zugriff</h1>

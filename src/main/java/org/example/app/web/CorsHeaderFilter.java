@@ -38,7 +38,7 @@ public class CorsHeaderFilter extends OncePerRequestFilter {
                 res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
                 if ("OPTIONS".equalsIgnoreCase(req.getMethod()) && req.getHeader("Access-Control-Request-Method") != null) {
                     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-                    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
+                    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Authorization");
                     res.setHeader("Access-Control-Max-Age", "1800");
                     res.setStatus(HttpServletResponse.SC_NO_CONTENT);
                     return;

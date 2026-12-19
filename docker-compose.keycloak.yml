@@ -1,0 +1,21 @@
+# Keycloak for the login of the eConsent engine (econsent.auth.mode=oidc). DEVELOPMENT SETUP: start-dev, no HTTPS, data is not kept.
+#   PowerShell:  $env:KEYCLOAK_ADMIN_PASSWORD = "choose-a-password"
+#                docker compose -f docker-compose.keycloak.yml up -d
+#   Admin console: http://localhost:8180  (user "admin", the password above).
+#   The realm "econsent" is imported from docker/keycloak/econsent-realm.json with the four roles, the app client and four sample users.
+#   Then start the backend with  --spring.profiles.active=oidc
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: econsent-keycloak
+    restart: unless-stopped
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set the environment variable KEYCLOAK_ADMIN_PASSWORD first}
+      KC_HTTP_PORT: 8080
+      KC_HOSTNAME_STRICT: "false"
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./docker/keycloak:/opt/keycloak/data/import:ro

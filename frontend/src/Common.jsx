@@ -1,3 +1,4 @@
+import { useAuth } from './authContext.js';
 import { useEffect, useRef } from 'react';
 
 export function Chip({ tone, children, testid }) {
@@ -32,12 +33,13 @@ export function SignatureImage({ sig, alt }) {
 
 /** Second menu of the admin pages. */
 export function AdminNav({ current }) {
+  const auth = useAuth();
   const items = [
     { href: '#/admin', name: 'forms', label: 'Formulare' },
     { href: '#/admin/validity', name: 'validity', label: 'Gültigkeiten (Katalog)' },
     { href: '#/admin/delivery', name: 'delivery', label: 'Zustellung' },
     { href: '#/admin/users', name: 'users', label: 'Benutzer' },
-  ];
+  ].filter((i) => !(i.name === 'users' && auth?.user.mode === 'oidc')); // with Keycloak the users are managed there
   return (
     <nav className="subnav no-print" aria-label="Administration">
       {items.map((i) => (

@@ -12,6 +12,9 @@ public final class AuthDtos {
 
     public record LoginRequest(String username, String password) { }
     public record PasswordChangeRequest(String oldPassword, String newPassword) { }
+    /** What the browser needs before login: the mode and, for oidc, where to log in. */
+    public record AuthConfigDto(String mode, OidcDto oidc) { }
+    public record OidcDto(String authority, String clientId, String scope) { }
     public record MeDto(String username, String displayName, List<String> roles, String csrfToken, boolean mustChangePassword, String mode) { }
 
     public record CreateUserRequest(String username, String displayName, List<String> roles, String password, Boolean mustChangePassword) { }

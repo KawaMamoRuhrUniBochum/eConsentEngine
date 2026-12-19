@@ -24,23 +24,38 @@ public class RequestGate {
     private final AuthService auth;
     private final AccessRules rules;
     private final AuditService audit;
+    private final OidcAuthenticator oidc;
 
     public RequestGate(AuthSettings settings, AuthService auth, AccessRules rules, AuditService audit) {
+        this(settings, auth, rules, audit, null);
+    }
+
+    /** oidc may be null unless the mode is oidc (Bearer token of Keycloak instead of the login cookie). */
+    public RequestGate(AuthSettings settings, AuthService auth, AccessRules rules, AuditService audit, OidcAuthenticator oidc) {
         this.settings = settings;
         this.auth = auth;
         this.rules = rules;
         this.audit = audit;
+        this.oidc = oidc;
     }
 
     public Result check(String method, String path, String cookieToken, String csrfHeader, String ip) {
+        return check(method, path, cookieToken, csrfHeader, null, ip);
+    }
+
+    public Result check(String method, String path, String cookieToken, String csrfHeader, String bearerToken, String ip) {
         AccessRules.Decision d = rules.decide(method, path);
         if (AuthSettings.OFF.equals(settings.mode())) {
             CurrentUser.Principal dev = new CurrentUser.Principal("auth-off", "auth-off", "Login switched off",
                     EnumSet.allOf(Role.class), null, false, AuthSettings.OFF);
             return d.kind() == AccessRules.Kind.DENY ? deny(d, dev, 404, "NOT_FOUND", "No such endpoint.", method, path, ip) : new Result(0, null, null, dev, d);
         }
-        Optional<CurrentUser.Principal> p = auth.authenticate(cookieToken);
+        boolean oidcMode = AuthSettings.OIDC.equals(settings.mode());
+        Optional<CurrentUser.Principal> p = oidcMode && oidc != null ? oidc.authenticate(bearerToken, ip) : auth.authenticate(cookieToken);
         if (d.kind() == AccessRules.Kind.PUBLIC) return new Result(0, null, null, p.orElse(null), d);
+        if (oidcMode && d.kind() != AccessRules.Kind.DENY && (d.action().startsWith("user.") || d.action().equals("auth.password.change"))) {
+            return new Result(404, "NOT_FOUND", "Users and passwords are managed in Keycloak.", p.orElse(null), d);
+        }
 
         if (p.isEmpty()) {
             if (!"auth.me".equals(d.action())) log(null, d, method, path, AuditService.DENIED, ip, "not signed in");
@@ -52,7 +67,7 @@ public class RequestGate {
             log(u, d, method, path, AuditService.DENIED, ip, "password change required");
             return new Result(403, "PASSWORD_CHANGE_REQUIRED", "You must set a new password first.", u, d);
         }
-        if (!isSafe(method) && !csrfOk(u.csrfToken(), csrfHeader)) {
+        if (!oidcMode && !isSafe(method) && !csrfOk(u.csrfToken(), csrfHeader)) {   // a Bearer token is not sent by the browser on its own: no CSRF
             log(u, d, method, path, AuditService.DENIED, ip, "csrf token missing or wrong");
             return new Result(403, "CSRF", "The request was refused (CSRF token missing or wrong). Reload the page.", u, d);
         }

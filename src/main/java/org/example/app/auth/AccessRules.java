@@ -27,6 +27,7 @@ public final class AccessRules {
 
     public AccessRules() {
         // --- login and own account
+        pub("GET", "/auth/config", "auth.config", "user");
         pub("POST", "/auth/login", "auth.login", "user");
         auth("POST", "/auth/logout", "auth.logout", "user");
         auth("GET", "/auth/me", "auth.me", "user");

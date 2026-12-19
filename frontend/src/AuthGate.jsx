@@ -1,43 +1,71 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AuthContext, useAuth } from './authContext.js';
 import { PageTitle } from './Common.jsx';
 import { MIN_PASSWORD, passwordProblem, rolesText } from './auth.js';
+import { createOidc } from './oidc.js';
 import { describeStaffError } from './staff.js';
 
-const AuthContext = createContext(null);
-
-/** {user, logout, refresh} of the signed-in person. Outside the gate (tests) it is null. */
-export const useAuth = () => useContext(AuthContext);
-
-/** True when the person has the role. Without a gate (tests) everything is shown. */
-export function useCan(...roles) {
-  const a = useAuth();
-  return !a || roles.some((r) => a.user.roles.includes(r));
-}
+export { useAuth, useCan } from './authContext.js';
 
 /**
  * Asks the server who is signed in. Not signed in -> login page; a new password is required -> that page; otherwise the app.
  * The patient's tablet does not use this component (it has no login, only its session link).
  */
-export default function AuthGate({ api, children }) {
+export default function AuthGate({ api, children, makeOidc = createOidc }) {
   const [state, setState] = useState({ status: 'loading', user: null, notice: '', error: null });
+  const oidcRef = useRef(null); // set when the server runs with econsent.auth.mode=oidc
 
   const refresh = useCallback(async () => {
     try {
       const user = await api.me();
       setState({ status: 'in', user, notice: '', error: null });
     } catch (e) {
-      if (e?.kind === 'unauthenticated') setState({ status: 'out', user: null, notice: '', error: null });
-      else setState({ status: 'error', user: null, notice: '', error: e });
+      if (e?.kind === 'unauthenticated') {
+        oidcRef.current?.forget();
+        setState({ status: 'out', user: null, notice: '', error: null });
+      } else setState({ status: 'error', user: null, notice: '', error: e });
     }
   }, [api]);
 
   useEffect(() => {
-    api.setOnUnauthorized(() => setState({ status: 'out', user: null, notice: 'Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.', error: null }));
-    refresh();
+    api.setOnUnauthorized(() => {
+      oidcRef.current?.forget();
+      setState({ status: 'out', user: null, notice: 'Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.', error: null });
+    });
+    (async () => {
+      let cfg;
+      try {
+        cfg = await api.getAuthConfig();
+      } catch (e) {
+        setState({ status: 'error', user: null, notice: '', error: e });
+        return;
+      }
+      if (cfg?.mode === 'oidc' && cfg.oidc) {
+        const oidc = makeOidc(cfg.oidc);
+        oidcRef.current = oidc;
+        api.setTokenProvider(() => oidc.getAccessToken());
+        try {
+          await oidc.handleCallback();
+        } catch (e) {
+          setState({ status: 'out', user: null, notice: e.message, error: null });
+          return;
+        }
+        if (!oidc.hasSession()) {
+          setState({ status: 'out', user: null, notice: '', error: null });
+          return;
+        }
+      }
+      await refresh();
+    })();
     return () => api.setOnUnauthorized(null);
-  }, [api, refresh]);
+  }, [api, refresh, makeOidc]);
 
   const logout = useCallback(async () => {
+    if (oidcRef.current) {
+      await oidcRef.current.logout(); // leaves for Keycloak and comes back to the login page
+      setState({ status: 'out', user: null, notice: 'Sie wurden abgemeldet.', error: null });
+      return;
+    }
     try { await api.logout(); } catch { /* the cookie is gone or the server is away: show the login either way */ }
     setState({ status: 'out', user: null, notice: 'Sie wurden abgemeldet.', error: null });
   }, [api]);
@@ -56,6 +84,9 @@ export default function AuthGate({ api, children }) {
       </main>
     );
   }
+  if (state.status === 'out' && oidcRef.current) {
+    return <KeycloakLogin oidc={oidcRef.current} notice={state.notice} />;
+  }
   if (state.status === 'out') {
     return <Login api={api} notice={state.notice} onDone={(user) => setState({ status: 'in', user, notice: '', error: null })} />;
   }
@@ -70,6 +101,25 @@ export default function AuthGate({ api, children }) {
     );
   }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function KeycloakLogin({ oidc, notice }) {
+  const [error, setError] = useState('');
+  const go = async () => {
+    setError('');
+    try { await oidc.login(); } catch (e) { setError(e.message || 'Keycloak ist nicht erreichbar.'); }
+  };
+  return (
+    <main className="page staffpage login" data-testid="login-page">
+      <PageTitle>Anmelden</PageTitle>
+      {notice && <p role="status" className="muted" data-testid="login-notice">{notice}</p>}
+      <div className="panel">
+        <p>Die Anmeldung erfolgt über Keycloak (Single Sign-on).</p>
+        {error && <p className="warn" role="alert" data-testid="login-error">{error}</p>}
+        <button type="button" className="btn primary" onClick={go} data-testid="login-keycloak">Mit Keycloak anmelden</button>
+      </div>
+    </main>
+  );
 }
 
 function Login({ api, notice, onDone }) {
@@ -175,7 +225,8 @@ export function Account({ api }) {
         <p>Rollen: <span data-testid="account-roles">{rolesText(u.roles)}</span></p>
         {u.mode === 'off' && <p className="warn">Die Anmeldung ist am Server abgeschaltet (Entwicklungsmodus).</p>}
       </div>
-      {u.mode !== 'off' && (
+      {u.mode === 'oidc' && <p className="muted">Konto, Passwort und Rollen werden in Keycloak verwaltet.</p>}
+      {u.mode === 'local' && (
         <>
           <h2>Passwort ändern</h2>
           <PasswordForm api={api} username={u.username} />
