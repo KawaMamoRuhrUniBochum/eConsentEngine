@@ -15,6 +15,8 @@ public class InMemoryDeliveryStore implements DeliveryStore {
     @Override public synchronized DeliveryRecord putIfAbsent(DeliveryRecord r) {
         return byKey.computeIfAbsent(key(r.getConsentId(), r.getTarget()), k -> r);
     }
+    @Override public void save(DeliveryRecord r) { /* the record is the stored object */ }
+
     @Override public synchronized Optional<DeliveryRecord> find(String consentId, String target) {
         return Optional.ofNullable(byKey.get(key(consentId, target)));
     }

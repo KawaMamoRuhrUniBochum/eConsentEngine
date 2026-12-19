@@ -34,13 +34,13 @@ public class AppConfig {
     Clock clock() { return Clock.systemUTC(); }
 
     @Bean
-    FormVersionStore formVersionStore() { return new InMemoryFormVersionStore(); }
+    FormVersionStore formVersionStore(Stores stores) { return stores.formVersions(); }
 
     @Bean
-    SessionStore sessionStore() { return new InMemorySessionStore(); }
+    SessionStore sessionStore(Stores stores) { return stores.sessions(); }
 
     @Bean
-    ConsentStore consentStore() { return new InMemoryConsentStore(); }
+    ConsentStore consentStore(Stores stores) { return stores.consents(); }
 
     @Bean
     FormRuntime formRuntime() { return new PopulatorFormRuntime(); }
@@ -51,7 +51,7 @@ public class AppConfig {
     }
 
     @Bean
-    PolicyCatalogStore policyCatalogStore() { return new InMemoryPolicyCatalogStore(); }
+    PolicyCatalogStore policyCatalogStore(Stores stores) { return stores.catalog(); }
 
     /** The catalog starts with the bundled policy-validity-rules.json. From then on the admin maintains it. */
     @Bean
@@ -77,7 +77,7 @@ public class AppConfig {
     }
 
     @Bean
-    PdfStore pdfStore() { return new InMemoryPdfStore(); }
+    PdfStore pdfStore(Stores stores) { return stores.pdfs(); }
 
     @Bean
     ConsentPdfRenderer consentPdfRenderer() { return new PdfBoxConsentRenderer(); }
@@ -117,7 +117,7 @@ public class AppConfig {
     }
 
     @Bean
-    DeliveryStore deliveryStore() { return new InMemoryDeliveryStore(); }
+    DeliveryStore deliveryStore(Stores stores) { return stores.delivery(); }
 
     /**
      * The target is chosen with econsent.delivery.target = none | fhir | gics. Wrong settings stop the start with a message

@@ -51,6 +51,7 @@ public class FormVersionService {
         FormVersion v = get(id);
         if (v.isDraft()) throw new ConflictException("A draft cannot be retired, delete it instead");
         v.setStatus(FormVersionStatus.RETIRED);
+        store.save(v);
         return v;
     }
 
@@ -70,6 +71,7 @@ public class FormVersionService {
         if (!v.isDraft()) throw new ConflictException("Only a draft can be activated (state " + v.getStatus() + ")");
         v.setStatus(FormVersionStatus.ACTIVE);
         v.setActivatedAt(clock.instant());
+        store.save(v);
         return v;
     }
 
@@ -78,6 +80,7 @@ public class FormVersionService {
         FormVersion v = get(id);
         if (v.getStatus() != FormVersionStatus.RETIRED) throw new ConflictException("Only a retired version can be reactivated (state " + v.getStatus() + ")");
         v.setStatus(FormVersionStatus.ACTIVE);
+        store.save(v);
         return v;
     }
 
@@ -87,6 +90,9 @@ public class FormVersionService {
         if (!v.isDraft()) throw new ConflictException("Only a draft can be deleted (state " + v.getStatus() + ")");
         store.delete(id);
     }
+
+    /** Writes a version whose validity was changed (a draft). */
+    public void update(FormVersion v) { store.save(v); }
 
     /** Everything, newest first (drafts, active and retired). */
     public List<FormVersion> listAll() {

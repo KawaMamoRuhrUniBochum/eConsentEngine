@@ -1,0 +1,24 @@
+# PostgreSQL for the eConsent engine (econsent.storage=postgres).
+#   PowerShell:  $env:ECONSENT_DB_PASSWORD = "choose-a-password"; docker compose up -d
+# The port is bound to this computer only. The data lives in the volume "econsent-db".
+services:
+  db:
+    image: postgres:17
+    container_name: econsent-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: econsent
+      POSTGRES_USER: econsent
+      POSTGRES_PASSWORD: ${ECONSENT_DB_PASSWORD:?Set the environment variable ECONSENT_DB_PASSWORD first}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - econsent-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U econsent -d econsent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  econsent-db:

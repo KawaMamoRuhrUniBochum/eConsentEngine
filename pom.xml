@@ -130,6 +130,28 @@
             <artifactId>jaxb-runtime</artifactId>
             <version>2.3.9</version>
         </dependency>
+        <!-- Storage in PostgreSQL (econsent.storage=postgres). Versions come from the Spring Boot BOM.
+             No Spring Boot starter on purpose: DataSource and Flyway are created by StorageConfig only when asked for,
+             so the default (memory) needs no database. -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>

@@ -127,14 +127,17 @@ public class DeliveryService {
             DeliveryPayload payload = payloadOf(c);
             String ref = target.deliver(payload);
             r.sent(now, ref);
+            store.save(r);
             logger.info("Consent {} delivered to {} ({})", r.getConsentId(), target.name(), ref);
         } catch (DeliveryException e) {
             boolean again = e.isRetryable() && r.getAttempts() + 1 < config.maxAttempts();
             r.failedAttempt(now, e.getMessage(), again ? now.plus(backoff(r.getAttempts() + 1)) : null);
+            store.save(r);
             logger.warn("Delivery of consent {} to {} failed (attempt {}{}): {}", r.getConsentId(), target.name(), r.getAttempts(),
                     again ? ", will retry" : ", given up", e.getMessage());
         } catch (RuntimeException e) {
             r.failedAttempt(now, "Unexpected error: " + e, null);
+            store.save(r);
             logger.error("Delivery of consent {} failed unexpectedly", r.getConsentId(), e);
         }
     }
@@ -158,6 +161,7 @@ public class DeliveryService {
         }
         if (r.getStatus() == DeliveryStatus.SENT) throw new ConflictException("This consent was already delivered");
         r.reset(clock.instant());
+        store.save(r);
         return viewOf(r);
     }
 

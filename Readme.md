@@ -7,8 +7,8 @@ builds validated **HL7 FHIR R4 `Consent`** resources that conform to the MII pro
 patient **and** of the person who explained the consent, and produces a **PDF/A with an electronic seal and a SHA-256 hash**
 as proof of what was signed.
 
-> **Status:** working prototype. Data is kept **in memory** (lost on restart), there is **no staff login** yet, and
-> **delivery to a FHIR server** is not built. See [Known limits](#known-limits).
+> **Status:** working prototype. Data can be kept in **PostgreSQL** (`econsent.storage=postgres`) or, by default, in memory.
+> Finished consents are delivered to a FHIR server or to gICS. There is **no staff login** yet. See [Known limits](#known-limits).
 
 ---
 
@@ -19,6 +19,7 @@ as proof of what was signed.
 3. [Quick start](#quick-start)
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
+   (storage: [PostgreSQL](#storage-memory-or-postgresql))
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
@@ -162,7 +163,9 @@ or a command line argument (`--econsent.session-ttl-minutes=30`).
 | `server.port` | `8080` | HTTP port. If you change it, set `VITE_API_BASE` in the frontend too. |
 | `spring.servlet.multipart.max-file-size` | `10MB` | Upload limit for templates, profiles and PDFs to check. |
 | `econsent.session-ttl-minutes` | `60` | How long a started session stays valid. |
-| `econsent.bootstrap.enabled` | `true` | Registers the two bundled templates at start (the store is empty after every restart). Set `false` to start with no form versions and upload your own. |
+| `econsent.bootstrap.enabled` | `true` | Registers the two bundled templates at start, but only when the storage holds no form version yet. Set `false` to start with no form versions and upload your own. |
+| `econsent.storage` | `memory` | `memory` or `postgres`, see [Storage](#storage-memory-or-postgresql). |
+| `econsent.db.url`, `db.username`, `db.password`, `db.pool-size`, `db.migrate` | see section | PostgreSQL connection (only with `storage: postgres`). |
 | `econsent.catalog.seed-defaults` | `true` | Fills an empty validity catalog from the bundled `policy-validity-rules.json` at start. |
 | `econsent.delivery.target` | `none` | Where finished consents go: `none` (off), `fhir` or `gics`. Exactly one target, never both. |
 | `econsent.delivery.poll-seconds` | `10` | How often the worker looks for consents to send. |
@@ -183,6 +186,47 @@ Frontend settings:
 | :--- | :--- | :--- |
 | `VITE_API_BASE` | `frontend/.env.local` | Backend address, default `http://localhost:8080`. |
 | port 5173 | `frontend/vite.config.js` | Fixed, because `CorsConfig` allows only `http://localhost:5173`. To use another origin change `CorsConfig` as well. |
+
+## Storage: memory or PostgreSQL
+
+`econsent.storage` decides where everything lives: form versions, the policy catalog, sessions, consents with both signatures, PDFs and
+the delivery queue.
+
+| Value | Meaning |
+| :--- | :--- |
+| `memory` (default) | Nothing is kept after the application stops. No database needed; good for trying things out and for the tests. |
+| `postgres` | Everything is kept in PostgreSQL. Flyway creates and updates the tables at every start. |
+
+```powershell
+$env:ECONSENT_DB_PASSWORD = "choose-a-password"
+docker compose up -d                                   # PostgreSQL 17 on 127.0.0.1:5432, data in the volume "econsent-db"
+mvn spring-boot:run "-Dspring-boot.run.arguments=--econsent.storage=postgres"
+```
+
+(or set `econsent.storage: postgres` in `application.yml`). Settings: `econsent.db.url` (default `jdbc:postgresql://localhost:5432/econsent`),
+`econsent.db.username` (`econsent`), `econsent.db.password` (from `ECONSENT_DB_PASSWORD`), `econsent.db.pool-size` (`10`),
+`econsent.db.migrate` (`true`; `false` if the schema is managed elsewhere).
+
+What to know:
+
+* **The first start with an empty database** registers the two bundled templates (if `econsent.bootstrap.enabled`) and fills the policy catalog.
+  Later starts find the data and do not register them again.
+* **Evidence is protected by the database itself.** A PDF can never be changed or deleted, a stored consent can never be deleted or
+  changed, and the countersignature can be added once. A consent per session and a PDF per consent are enforced by the database, so
+  two requests at the same time cannot create two.
+* **The PDF hash survives a restart.** With the in-memory storage a PDF checked after a restart was "not original", because the stored hash was gone.
+  With PostgreSQL the hash and the PDF stay, so the check works at any time.
+* **Changing the schema later:** add a new file `src/main/resources/db/migration/V2__description.sql`. Never edit a migration that has run.
+* **Backup:** back up the database (for example `docker exec econsent-db pg_dump -U econsent econsent > backup.sql`) and, if you seal PDFs, the seal keystore separately.
+* **Moving data from memory to PostgreSQL** is not possible (nothing is left after a stop). Start with `postgres` from the beginning.
+
+Database tests: they run only when a test database is given, and use their own temporary schema that is dropped afterwards:
+
+```powershell
+$env:ECONSENT_TEST_DB_URL = "jdbc:postgresql://localhost:5432/econsent"
+$env:ECONSENT_TEST_DB_USER = "econsent"; $env:ECONSENT_TEST_DB_PASSWORD = $env:ECONSENT_DB_PASSWORD
+mvn test -Dtest=JdbcStoresTest
+```
 
 ## Electronic seal and PDF
 
@@ -257,7 +301,7 @@ The validity is entered by the admin, not read from a fixed file, because it cha
 
 The catalog holds the default period per policy code. At the first start it is filled from `src/main/resources/policy-validity-rules.json`
 (`econsent.catalog.seed-defaults=false` disables this). After that the admin maintains it: add, change, delete, **export** and **import**
-(same JSON format as the file; import checks the whole file first and can replace the catalog). The catalog is in memory like the other data.
+(same JSON format as the file; import checks the whole file first and can replace the catalog). The catalog is stored like the other data (see [Storage](#storage-memory-or-postgresql)).
 
 ### Bundled forms and the one-step upload
 
@@ -389,7 +433,7 @@ Session state      OPEN | EXPIRED | SUBMITTED | CANCELLED
 * Template HTML is sanitised before it is shown on the tablet (no scripts, links, forms, images). The PDF takes only text
   from the template.
 * The tablet never sends patient or organisation identity; they come from the staff-created session.
-* Data lives in memory. Patient data on disk, backups, retention and audit logging need the database step.
+* With `econsent.storage=postgres` the database holds patient data and signatures: protect it like the rest of the hospital data (disk encryption, access limited to the application, backups, retention rules). The password comes from `ECONSENT_DB_PASSWORD`, never from a file. Audit logging is not built yet.
 
 ## Tests
 
@@ -423,7 +467,7 @@ MII_eConsent_Engine
     │   ├── tools/                loading profiles, code systems, value sets
     │   └── app/                  the application
     │       ├── domain/           FormVersion, ConsentSession, StoredConsent, Countersignature, ConsentPdf
-    │       ├── store/            in-memory stores (swap for a database here)
+    │       ├── store/            store interfaces, in-memory stores, and `jdbc/` (PostgreSQL)
     │       ├── service/          FormUpload, FormVersion, Session, Consent, ConsentPdf services
     │       ├── pdf/              layout (pure), PDFBox renderer (PDF/A), seal (DSS, PAdES)
     │       └── web/              controllers, DTOs, error handler, CORS, wiring (AppConfig), bootstrap
@@ -453,13 +497,18 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | Zustellung: gICS refused "missing module ..." | Fixed from this version on: all template modules are sent. If it still appears, the template in gICS has another module list than the uploaded file: import the same file. |
 | Zustellung: gICS refused "unknown template" | Import the template into gICS (same domain, name and version), then "Erneut senden". |
 | Start fails with "Delivery settings are wrong" | A required delivery property is missing for the chosen target (the message names it). |
-| Data gone after restart | By design for now (in-memory stores). |
+| Data gone after restart | `econsent.storage` is `memory` (default). Use `postgres`, see [Storage](#storage-memory-or-postgresql). |
+| Start fails: "The database cannot be reached" | PostgreSQL is not running, or `econsent.db.url`, user or `ECONSENT_DB_PASSWORD` is wrong. Start it with `docker compose up -d` and check `docker compose ps`. |
+| Start fails: "The database migration failed" | The schema was changed by hand or a migration file was edited. Migrations are never edited after they ran; restore a backup or use a new empty database. |
+| "Validate failed" / checksum mismatch from Flyway | A file in `db/migration` was changed after it was applied. Revert the file and add a new `V2__...sql` for changes. |
+| `UPDATE ... is not allowed` / `cannot be changed` from the database | Intended: signed consents and PDFs are protected by database triggers. Only the countersignature can be added, once. |
 
 ## Known limits
 
-* In-memory storage only; PostgreSQL (with Flyway) is the next storage step.
+* With `econsent.storage=memory` (default) all data is lost on restart; use `postgres` for real use.
+* Form versions, consents and PDFs are never deleted by the application; there is no retention or deletion function yet (needed for GDPR erasure and retention rules).
 * No staff login, roles or audit log. This includes the **Administration** pages: anybody who can reach the server can change form versions and validity. Keep the server on `127.0.0.1` until a login exists.
-* The delivery queue and the consents are in memory. Consents that were not yet delivered when the server stops are lost; this ends with the PostgreSQL step.
+* With `econsent.storage=memory` the delivery queue and the consents are lost on restart. With `postgres` they survive: the queue continues where it stopped, and complete consents without a record are queued at the start.
 * The gICS delivery uses SOAP and was not tested against a real gICS. There is no duplicate check on the gICS side: sending a consent twice (for example after a timeout) can create two entries.
 * The delivery pages are part of the unauthenticated administration (see above); delivery secrets belong in environment variables.
 * Patient resolution and a gICS pre-check (is there already a consent?) are not built; the patient reference is entered by staff.

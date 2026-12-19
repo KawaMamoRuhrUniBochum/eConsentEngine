@@ -39,6 +39,16 @@ public final class FormVersion {
         if (this.status == FormVersionStatus.ACTIVE) this.activatedAt = createdAt;
     }
 
+    /** Rebuilds a version read from the database, with everything that was changed after it was created. */
+    public static FormVersion restore(String id, String templateKey, String templateJson, String profileJson, FormVersionStatus status,
+                                      Instant createdAt, Instant activatedAt, String createdFrom, List<PolicyValidity> validity) {
+        FormVersion v = new FormVersion(id, templateKey, templateJson, profileJson, status, createdAt);
+        v.setActivatedAt(activatedAt);
+        v.setCreatedFrom(createdFrom);
+        v.setValidity(validity);
+        return v;
+    }
+
     public String getId() { return id; }
     public String getTemplateKey() { return templateKey; }
     public String getTemplateJson() { return templateJson; }

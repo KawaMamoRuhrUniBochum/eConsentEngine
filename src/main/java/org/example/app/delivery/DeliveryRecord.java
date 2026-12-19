@@ -22,6 +22,15 @@ public final class DeliveryRecord {
         this.nextAttemptAt = now;
     }
 
+    /** Rebuilds a record from the database. */
+    public static DeliveryRecord restore(String consentId, String target, DeliveryStatus status, int attempts, String lastError,
+                                         Instant lastAttemptAt, Instant nextAttemptAt, Instant sentAt, String remoteRef, Instant createdAt) {
+        DeliveryRecord r = new DeliveryRecord(consentId, target, createdAt);
+        r.status = status; r.attempts = attempts; r.lastError = lastError; r.lastAttemptAt = lastAttemptAt;
+        r.nextAttemptAt = nextAttemptAt; r.sentAt = sentAt; r.remoteRef = remoteRef;
+        return r;
+    }
+
     public String getConsentId() { return consentId; }
     public String getTarget() { return target; }
     public synchronized DeliveryStatus getStatus() { return status; }

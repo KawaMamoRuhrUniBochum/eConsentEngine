@@ -11,6 +11,15 @@ server:
 
 econsent:
   session-ttl-minutes: 60
+  # Where the data lives. memory = lost when the application stops (default, no database needed).
+  # postgres = kept in PostgreSQL; the tables are created and updated by Flyway at start (see docker-compose.yml).
+  storage: memory
+  db:
+    url: jdbc:postgresql://localhost:5432/econsent
+    username: econsent
+    password: ${ECONSENT_DB_PASSWORD:}   # keep the password out of the file, use an environment variable
+    pool-size: 10
+    migrate: true                         # run the Flyway migrations at start
   bootstrap:
     enabled: true
   # Electronic seal for the PDFs (PAdES). Without a keystore the PDFs are created but NOT sealed.

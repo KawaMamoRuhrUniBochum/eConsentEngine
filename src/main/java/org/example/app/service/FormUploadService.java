@@ -210,6 +210,7 @@ public class FormUploadService {
         }
         if (!bad.isEmpty()) throw new IllegalArgumentException(String.join("; ", bad));
         v.setValidity(new ArrayList<>(byCode.values()));
+        formVersions.update(v);
         runtime.discard(draftId); // an engine built earlier used the old values
         return v;
     }
