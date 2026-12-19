@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useCan } from './AuthGate.jsx';
 import Html from './Html.jsx';
 import { Chip, ErrorPanel, PageTitle, SignatureImage } from './Common.jsx';
 import { describeStaffError, formatDateTime, hashShort, workflowInfo } from './staff.js';
@@ -49,6 +50,7 @@ function SignatureBox({ title, sig, who, children }) {
 
 /** One consent: signed text, both signatures, print copy, FHIR resource. */
 export default function ConsentDetail({ api, id }) {
+  const canCountersign = useCan('DOCTOR');
   const { data: doc, error, loading, reload } = useLoad(() => api.getDocument(id), [id]);
   const [fhir, setFhir] = useState(null);
   const [fhirError, setFhirError] = useState(null);
@@ -78,7 +80,7 @@ export default function ConsentDetail({ api, id }) {
           </div>
         )}
         <div className="actions tight">
-          {c.workflowState === 'AWAITING_COUNTERSIGNATURE' && (
+          {canCountersign && c.workflowState === 'AWAITING_COUNTERSIGNATURE' && (
             <a className="btn primary" href={`#/consents/${encodeURIComponent(c.id)}/countersign`} data-testid="to-countersign">Jetzt gegenzeichnen</a>
           )}
           <button type="button" className="btn" onClick={() => window.print()} data-testid="print">Kopie für die Patientin / den Patienten drucken</button>

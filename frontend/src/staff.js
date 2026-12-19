@@ -17,6 +17,9 @@ export function routeOf(hash) {
   if (m) return { name: 'adminVersion', id: decodeURIComponent(m[1]) };
   if (/^#\/admin\/validity\/?$/.test(h)) return { name: 'adminValidity' };
   if (/^#\/admin\/delivery\/?$/.test(h)) return { name: 'adminDelivery' };
+  if (/^#\/admin\/users\/?$/.test(h)) return { name: 'adminUsers' };
+  if (/^#\/audit\/?(\?.*)?$/.test(h)) return { name: 'audit' };
+  if (/^#\/account\/?$/.test(h)) return { name: 'account' };
   if (/^#\/admin\/?$/.test(h)) return { name: 'admin' };
   return { name: 'start' };
 }
@@ -83,6 +86,10 @@ export function describeStaffError(e) {
   switch (e?.kind) {
     case 'network': return { text: 'Keine Verbindung zum Server. Ihre Eingaben sind noch vorhanden.', retry: true };
     case 'server': return { text: 'Der Server hat ein Problem gemeldet. Ihre Eingaben sind noch vorhanden.', retry: true };
+    case 'unauthenticated': return { text: 'Bitte melden Sie sich an.' };
+    case 'forbidden': return { text: 'Dafür fehlt Ihnen die Berechtigung.' };
+    case 'csrf': return { text: 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte laden Sie die Seite neu.' };
+    case 'locked': return { text: e.detail || 'Zu viele Fehlversuche. Bitte später erneut versuchen.' };
     case 'not_found': return { text: 'Nicht gefunden.' };
     case 'conflict': return { text: e.detail || 'Der Vorgang ist nicht mehr möglich (Konflikt).' };
     case 'bad_request': return { text: e.detail || 'Die Eingabe ist nicht gültig.' };

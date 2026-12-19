@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useCan } from './AuthGate.jsx';
 import { Chip, ErrorPanel, PageTitle } from './Common.jsx';
 import { describeStaffError, formatDateTime, workflowInfo } from './staff.js';
 import { useLoad } from './useLoad.js';
@@ -12,6 +13,7 @@ const FILTERS = [
 
 /** All consents, newest first, with filter and search. Refreshes itself every 30 seconds. */
 export default function ConsentList({ api }) {
+  const canCountersign = useCan('DOCTOR');
   const [state, setState] = useState('');
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
@@ -53,7 +55,7 @@ export default function ConsentList({ api }) {
                     <td>{c.countersignedAt ? <>{formatDateTime(c.countersignedAt)}<br /><span className="muted">{c.countersignerName}</span></> : '—'}</td>
                     <td><Chip tone={w.tone}>{w.label}</Chip></td>
                     <td className="rowactions">
-                      {c.workflowState === 'AWAITING_COUNTERSIGNATURE' && (
+                      {canCountersign && c.workflowState === 'AWAITING_COUNTERSIGNATURE' && (
                         <a className="btn small primary" href={`#/consents/${encodeURIComponent(c.id)}/countersign`}>Gegenzeichnen</a>
                       )}
                       <a className="btn small" href={`#/consents/${encodeURIComponent(c.id)}`}>Öffnen</a>

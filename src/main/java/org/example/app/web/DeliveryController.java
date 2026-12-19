@@ -5,7 +5,7 @@ import org.example.app.delivery.DeliveryRecord;
 import org.example.app.delivery.DeliveryService;
 import org.springframework.web.bind.annotation.*;
 
-/** Admin view of the delivery queue. No login yet, like the rest of the admin API. */
+/** Admin view of the delivery queue (role ADMIN, checked by the login filter). */
 @RestController
 @RequestMapping("/admin/delivery")
 public class DeliveryController {

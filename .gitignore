@@ -36,3 +36,5 @@ build/
 
 ### Mac OS ###
 .DS_Store
+# IntelliJ HTTP client secrets
+http-client.private.env.json

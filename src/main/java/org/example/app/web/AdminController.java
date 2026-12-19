@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * Administration: form versions (draft, validity, activation) and the catalog of validity periods per policy.
- * No login yet: like the rest of the API this is only reachable from this computer (server bound to 127.0.0.1).
+ * Role ADMIN, checked by the login filter.
  */
 @RestController
 @RequestMapping("/admin")

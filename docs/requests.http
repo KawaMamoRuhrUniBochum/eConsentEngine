@@ -1,7 +1,20 @@
 ### IntelliJ HTTP client. Start org.example.app.web.EConsentApplication first.
+### -1. Sign in first (every call except the tablet's needs it). The client keeps the login cookie; the CSRF token is sent as a header.
+###     Use the admin password from the start log (it must have been changed once in the app) or econsent.auth.initial-admin-password.
+###     {{adminPassword}}: put it in docs/http-client.private.env.json  {"dev": {"adminPassword": "..."}}  (do not commit that file).
+###     The account needs the roles for the calls below: Admin for uploads, Staff to start sessions, Doctor to countersign.
+POST http://localhost:8080/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "{{adminPassword}}" }
+
+> {% client.global.set("csrf", response.body.csrfToken); %}
+
+###
 ### 0. Upload a template and a profile (the same check as at start-up: dry run, then ACTIVE).
 ###    Returns 201 with the new version, or 422 with the problems. Run it from the project root.
 POST http://localhost:8080/form-versions
+X-CSRF-Token: {{csrf}}
 Content-Type: multipart/form-data; boundary=WebAppBoundary
 
 --WebAppBoundary
@@ -24,6 +37,7 @@ GET http://localhost:8080/form-versions
 
 ### 2. Staff start a session for a patient
 POST http://localhost:8080/sessions
+X-CSRF-Token: {{csrf}}
 Content-Type: application/json
 
 {
@@ -42,6 +56,7 @@ GET http://localhost:8080/sessions/{{sessionId}}/form
 ### 4. The tablet submits. Replace the module keys with the QUESTION blocks from step 3.
 ###    A submission with a missing answer returns 422 with the list of problems.
 POST http://localhost:8080/sessions/{{sessionId}}/submission
+X-CSRF-Token: {{csrf}}
 Content-Type: application/json
 
 {
@@ -63,6 +78,8 @@ GET http://localhost:8080/admin/delivery
 
 ###
 POST http://localhost:8080/admin/delivery/test
+X-CSRF-Token: {{csrf}}
 
 ###
 POST http://localhost:8080/admin/delivery/{{consentId}}/retry
+X-CSRF-Token: {{csrf}}

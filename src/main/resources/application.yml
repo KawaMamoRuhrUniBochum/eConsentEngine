@@ -5,12 +5,25 @@ spring:
       max-request-size: 25MB
 
 server:
-  # No login yet: only reachable from this computer. Change only after authentication exists.
+  # Only reachable from this computer. Change this only behind HTTPS (reverse proxy) and with econsent.auth.mode=local.
   address: 127.0.0.1
   port: 8080
 
 econsent:
   session-ttl-minutes: 60
+  # Login. mode: local = users in the database (default) | off = NO LOGIN, everybody is an administrator (development only,
+  # refused unless server.address is a loopback address). oidc (Keycloak) follows in the next step.
+  auth:
+    mode: local
+    # First start only: the administrator "admin" is created. Without a password here a random one is written to the log once.
+    # initial-admin-password: ${ECONSENT_ADMIN_PASSWORD}
+    max-failed-logins: 5          # then the account is locked ...
+    lock-minutes: 15              # ... for this long (an administrator can unlock it earlier)
+    idle-timeout-minutes: 30      # signed out after this long without a request
+    absolute-timeout-hours: 12    # signed out after this long in any case
+    secure-cookie: false          # set true as soon as the application is served over HTTPS
+  cors:
+    allowed-origins: http://localhost:5173   # origins of the React app in development, comma separated
   # Where the data lives. memory = lost when the application stops (default, no database needed).
   # postgres = kept in PostgreSQL; the tables are created and updated by Flyway at start (see docker-compose.yml).
   storage: memory

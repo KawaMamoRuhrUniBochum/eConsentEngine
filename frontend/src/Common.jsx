@@ -36,6 +36,7 @@ export function AdminNav({ current }) {
     { href: '#/admin', name: 'forms', label: 'Formulare' },
     { href: '#/admin/validity', name: 'validity', label: 'Gültigkeiten (Katalog)' },
     { href: '#/admin/delivery', name: 'delivery', label: 'Zustellung' },
+    { href: '#/admin/users', name: 'users', label: 'Benutzer' },
   ];
   return (
     <nav className="subnav no-print" aria-label="Administration">

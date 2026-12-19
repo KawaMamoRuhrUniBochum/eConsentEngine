@@ -19,7 +19,7 @@ as proof of what was signed.
 3. [Quick start](#quick-start)
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
-   (storage: [PostgreSQL](#storage-memory-or-postgresql))
+   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log))
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
@@ -131,10 +131,11 @@ No backend at hand? `npm run mock` starts a stand-in API on port 8080 for trying
 | **Einwilligungen** | All consents, newest first. Filter: waiting for countersignature, complete, error. Search by name, patient reference or number. The badge counts consents waiting for the countersignature. Refreshes every 30 seconds. |
 | **Offene Sitzungen** | Sessions that were started but not submitted: open again on this tablet, copy the link, cancel. |
 | **Administration** | Upload templates and profiles, enter the validity period of every policy, activate, retire or copy form versions, maintain the policy validity catalog (see [Administration](#administration-form-versions-and-policy-validity)). |
+| **Protokoll** | The audit log (roles Admin and Auditor). |
 | **PDF prüfen** | Upload a PDF and see whether these exact bytes were created by this system. |
 | **Einstellungen** | Name and function of the person working on this device (prefilled in the countersignature). Stored only in this browser. |
 
-The patient page (`#/s/<sessionId>`) has no menu.
+The menu shows only what the signed-in role may use (see [Login, roles and audit log](#login-roles-and-audit-log)). The patient page (`#/s/<sessionId>`) has no menu and no login.
 
 ### Typical hospital workflow
 
@@ -159,13 +160,20 @@ or a command line argument (`--econsent.session-ttl-minutes=30`).
 
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| `server.address` | `127.0.0.1` | Bind address. **Keep it** until a login exists. |
+| `server.address` | `127.0.0.1` | Bind address. Keep it unless the server is behind HTTPS (reverse proxy) and `econsent.auth.mode=local`. |
 | `server.port` | `8080` | HTTP port. If you change it, set `VITE_API_BASE` in the frontend too. |
 | `spring.servlet.multipart.max-file-size` | `10MB` | Upload limit for templates, profiles and PDFs to check. |
 | `econsent.session-ttl-minutes` | `60` | How long a started session stays valid. |
 | `econsent.bootstrap.enabled` | `true` | Registers the two bundled templates at start, but only when the storage holds no form version yet. Set `false` to start with no form versions and upload your own. |
 | `econsent.storage` | `memory` | `memory` or `postgres`, see [Storage](#storage-memory-or-postgresql). |
 | `econsent.db.url`, `db.username`, `db.password`, `db.pool-size`, `db.migrate` | see section | PostgreSQL connection (only with `storage: postgres`). |
+| `econsent.auth.mode` | `local` | `local` = users in the database, `off` = **no login** (development only; refused unless `server.address` is a loopback address). `oidc` (Keycloak) is the next step. |
+| `econsent.auth.initial-admin-password` | empty | First start only: password of the administrator `admin`. Empty = a random one is written to the log once. Use `${ECONSENT_ADMIN_PASSWORD}`. |
+| `econsent.auth.max-failed-logins`, `lock-minutes` | `5`, `15` | Wrong passwords before the account is locked, and for how long. |
+| `econsent.auth.idle-timeout-minutes`, `absolute-timeout-hours` | `30`, `12` | Signed out after this long without a request / in any case. |
+| `econsent.auth.secure-cookie` | `false` | `true` as soon as the application is served over HTTPS. |
+| `econsent.auth.pbkdf2-iterations` | `600000` | Password hashing cost (PBKDF2-HMAC-SHA256). |
+| `econsent.cors.allowed-origins` | `http://localhost:5173` | Origins of the React app (comma separated). Cookies are sent only to these. |
 | `econsent.catalog.seed-defaults` | `true` | Fills an empty validity catalog from the bundled `policy-validity-rules.json` at start. |
 | `econsent.delivery.target` | `none` | Where finished consents go: `none` (off), `fhir` or `gics`. Exactly one target, never both. |
 | `econsent.delivery.poll-seconds` | `10` | How often the worker looks for consents to send. |
@@ -185,7 +193,7 @@ Frontend settings:
 | Setting | Where | Meaning |
 | :--- | :--- | :--- |
 | `VITE_API_BASE` | `frontend/.env.local` | Backend address, default `http://localhost:8080`. |
-| port 5173 | `frontend/vite.config.js` | Fixed, because `CorsConfig` allows only `http://localhost:5173`. To use another origin change `CorsConfig` as well. |
+| port 5173 | `frontend/vite.config.js` | Fixed, because the backend allows only `http://localhost:5173` (`econsent.cors.allowed-origins`). To use another origin change both. |
 
 ## Storage: memory or PostgreSQL
 
@@ -227,6 +235,52 @@ $env:ECONSENT_TEST_DB_URL = "jdbc:postgresql://localhost:5432/econsent"
 $env:ECONSENT_TEST_DB_USER = "econsent"; $env:ECONSENT_TEST_DB_PASSWORD = $env:ECONSENT_DB_PASSWORD
 mvn test -Dtest=JdbcStoresTest
 ```
+
+## Login, roles and audit log
+
+With `econsent.auth.mode=local` (default) every page of the staff app and every API call except the patient tablet needs a login.
+
+**First start.** When the database has no user, the user `admin` (roles Admin, Staff, Doctor) is created. Its password is
+`econsent.auth.initial-admin-password` or, when empty, a random one that is written **once** to the start log
+("First administrator created"). `admin` must choose a new password at the first login. Then open **Administration -> Benutzer**
+and create the real accounts; give `admin` a strong password or disable it once another administrator exists.
+
+**Roles** (a person can have several; the rights add up):
+
+| Role | May |
+| :--- | :--- |
+| **Admin** | Forms, validity catalog, activation, delivery, **users**, audit log, Swagger UI. Cannot start sessions or countersign unless it also has those roles. |
+| **Staff** (Station) | Start and cancel sessions, see consents and PDFs, check PDFs. |
+| **Doctor** (informing person) | See consents and PDFs, **countersign** (the display name of the account is prefilled), see the session list. |
+| **Auditor** | **Read only**: consents, PDFs, PDF check, audit log. Cannot start, cancel, countersign or change anything. |
+
+**Patient tablet.** `GET /sessions/{id}/form` and `POST /sessions/{id}/submission` need no login: the session id (a random UUID that staff hand
+over, valid for `session-ttl-minutes`; after one submission no different answer is accepted) is the permission. The tablet cannot list or read anything else.
+
+**Sessions and protection.**
+
+* Passwords: at least 12 characters, not containing the user name; stored as PBKDF2-HMAC-SHA256 with salt (`pbkdf2-sha256$...`), never in clear text.
+* Login = HttpOnly cookie `econsent_session` (SameSite=Strict); the database stores only the SHA-256 of its value. Idle timeout 30 minutes, absolute 12 hours.
+* Every call that changes something must send the header `X-CSRF-Token` (given at login); without it the answer is `403 CSRF`.
+* After `max-failed-logins` wrong passwords the account is locked for `lock-minutes` (an administrator can unlock it). Unknown user and wrong password give the same message.
+* Changing a password, changing roles or disabling a user signs that person out everywhere. The last enabled administrator cannot be removed, and nobody can disable or demote themselves.
+* Unknown paths are denied (`404`); a role that is not allowed gets `403` and the attempt is logged.
+
+**Audit log** (**Protokoll**, `GET /admin/audit`). One line for every access and change: time, user, roles, action, object (consent id, user name ...),
+result (`SUCCESS`, `DENIED`, `FAILURE`), IP address. It includes logins (also failed ones), every read of a consent, FHIR resource or PDF, PDF checks,
+session start and cancel, countersignature, tablet submissions (user `tablet`), form and validity changes, delivery actions, user administration, and every denied request.
+Not logged: the page polling `GET /auth/me` and `GET /admin/delivery`. Entries cannot be changed or deleted through the application, and with PostgreSQL a
+database trigger refuses `UPDATE` and `DELETE` on `audit_log`. A database administrator can still empty the table (`TRUNCATE`) or drop it: protect the database account
+and ship the log to a log server if you need protection against that. If writing the log fails the request still runs and the error is logged loudly (`AUDIT LOG COULD NOT BE WRITTEN`).
+
+**Development without login.** `--econsent.auth.mode=off` treats everybody as administrator (red banner in the app). The server refuses to start in this mode
+unless `server.address` is a loopback address.
+
+**Swagger UI** is only open to a signed-in Admin (the browser sends the login cookie automatically for `GET`). Its "Try it out" cannot add the CSRF header, so
+calls that change something are refused there; use the app.
+
+**Forgot the only admin password.** Start once with `--econsent.auth.mode=off`, open **Benutzer**, set a new start password for the admin, stop, start normally.
+(Or, with PostgreSQL and the application stopped, delete all rows of `auth_session` and `app_user`: the next start creates a new `admin` with the configured or a random password. Do this only if no other users matter.)
 
 ## Electronic seal and PDF
 
@@ -377,8 +431,18 @@ send one test consent and check it in the gICS web interface before relying on i
 Interactive documentation: `http://localhost:8080/swagger-ui.html`. Errors are RFC 9457 problem responses
 (`404` not found, `409` conflict, `410` session expired, `400` bad input, `422` not acceptable with a `problems` list).
 
+Which role may call what is listed in [Login, roles and audit log](#login-roles-and-audit-log); `401` = not signed in, `403` = role not allowed or CSRF token missing.
+
 | Method | Path | Purpose |
 | :--- | :--- | :--- |
+| `POST` | `/auth/login` | `{username, password}` -> sets the cookie, returns `{username, displayName, roles, csrfToken, mustChangePassword, mode}`. `401` wrong, `429` locked. |
+| `POST` | `/auth/logout` | Ends the login. |
+| `GET` | `/auth/me` | Who is signed in (also returns the CSRF token). |
+| `POST` | `/auth/password` | `{oldPassword, newPassword}`. |
+| `GET`, `POST` | `/admin/users` | List / create users (Admin). |
+| `PUT` | `/admin/users/{id}` | Display name, roles, enabled (Admin). |
+| `POST` | `/admin/users/{id}/password`, `/unlock` | Set a start password (user must change it) / unlock (Admin). |
+| `GET` | `/admin/audit?from=&to=&actor=&action=&outcome=&limit=&offset=` | Audit log, newest first (Admin, Auditor). `action` may end with `*`. |
 | `GET` | `/form-versions` | Active form versions. |
 | `POST` | `/form-versions` | Upload and check template + profile (multipart). |
 | `POST` | `/form-versions/{id}/retire` | Retire a version. |
@@ -424,16 +488,16 @@ Session state      OPEN | EXPIRED | SUBMITTED | CANCELLED
 
 ## Security notes
 
-* **No login yet.** Anyone who can reach the web pages can read the consent list with patient names and
-  can start sessions. The backend therefore listens on `127.0.0.1` only. **Do not expose it to a network** (no port
-  forwarding, no `server.address: 0.0.0.0`) until staff authentication and per-role access exist.
-* The patient page has a link to the countersignature page for the handover; without a login it is not a security boundary.
-* Swagger UI and `/v3/api-docs` are on. For production set `springdoc.swagger-ui.enabled=false` and `springdoc.api-docs.enabled=false`.
+* There is a login with four roles and an audit log (see [Login, roles and audit log](#login-roles-and-audit-log)). The backend still listens on `127.0.0.1` only.
+  Before it is reachable from a network put it behind HTTPS (reverse proxy), set `econsent.auth.secure-cookie=true`, add the real origin to `econsent.cors.allowed-origins`, and never use `econsent.auth.mode=off`.
+* Over plain HTTP the login cookie and passwords travel unencrypted: HTTPS is required outside this computer.
+* The patient page has a link to the countersignature page for the handover; it needs a signed-in Doctor, the tablet itself is not logged in.
+* Swagger UI and `/v3/api-docs` are on but limited to Admin. For production set `springdoc.swagger-ui.enabled=false` and `springdoc.api-docs.enabled=false`.
 * The sealing password belongs in an environment variable or a secret store, never in the repository.
 * Template HTML is sanitised before it is shown on the tablet (no scripts, links, forms, images). The PDF takes only text
   from the template.
 * The tablet never sends patient or organisation identity; they come from the staff-created session.
-* With `econsent.storage=postgres` the database holds patient data and signatures: protect it like the rest of the hospital data (disk encryption, access limited to the application, backups, retention rules). The password comes from `ECONSENT_DB_PASSWORD`, never from a file. Audit logging is not built yet.
+* With `econsent.storage=postgres` the database holds patient data and signatures: protect it like the rest of the hospital data (disk encryption, access limited to the application, backups, retention rules). The password comes from `ECONSENT_DB_PASSWORD`, never from a file. The audit log is in the same database (`audit_log`).
 
 ## Tests
 
@@ -446,7 +510,7 @@ npm test                        # frontend logic: answers, API client, storage, 
 Highlights: `FormToConsentIntegrationTest` (template to validated FHIR across profile versions, including narrative equals form text),
 `SubmissionMapperTest` (all rejection codes), `SessionServiceTest`, `ConsentServiceTest` (countersignature, list, races),
 `ConsentPdfServiceTest` (hash, write-once, verify, readable names), `AdminDraftFlowTest` (draft, missing validity, activation, copy, catalog), `TemplatePolicyScannerTest`, `PdfLayoutTest`, `PdfBoxConsentRendererTest` and `DssPdfSealerTest`
-(real PDF and real seal with a throw-away certificate).
+(real PDF and real seal with a throw-away certificate), `AuthServiceTest` and `AccessAndGateTest` (login, lockout, timeouts, CSRF, the role matrix, audit entries, last-admin guard).
 
 The screens are not covered by `npm test`; they were driven in Chromium against `frontend/mock/server.mjs`.
 
@@ -458,7 +522,7 @@ MII_eConsent_Engine
 ├── docs/                         requests.http (IntelliJ HTTP client), pdf-and-seal.md
 ├── frontend/                     React tablet and staff app (Vite), mock API in frontend/mock
 │   └── src/                      PatientFlow, StaffStart, ConsentList, ConsentDetail, Countersign,
-│                                 SessionList, VerifyPdf, Settings, api.js, storage.js, staff.js ...
+│                                 SessionList, VerifyPdf, Settings, AuthGate (login), AdminUsers, AdminAudit, api.js, auth.js, storage.js, staff.js ...
 └── src/main
     ├── java/org/example
     │   ├── consent/              engine: loader, populator (FHIR Consent), form, submission mapper
@@ -467,10 +531,11 @@ MII_eConsent_Engine
     │   ├── tools/                loading profiles, code systems, value sets
     │   └── app/                  the application
     │       ├── domain/           FormVersion, ConsentSession, StoredConsent, Countersignature, ConsentPdf
+    │       ├── auth/             users, roles, password hashing, login service, access rules, request gate, audit log (memory + JDBC)
     │       ├── store/            store interfaces, in-memory stores, and `jdbc/` (PostgreSQL)
     │       ├── service/          FormUpload, FormVersion, Session, Consent, ConsentPdf services
     │       ├── pdf/              layout (pure), PDFBox renderer (PDF/A), seal (DSS, PAdES)
-    │       └── web/              controllers, DTOs, error handler, CORS, wiring (AppConfig), bootstrap
+    │       └── web/              controllers, DTOs, error handler, login and CORS filters, wiring (AppConfig, AuthConfig), bootstrap
     └── resources/                application.yml, bundled templates and profiles, code systems, fonts (DejaVu)
 ```
 
@@ -497,6 +562,12 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | Zustellung: gICS refused "missing module ..." | Fixed from this version on: all template modules are sent. If it still appears, the template in gICS has another module list than the uploaded file: import the same file. |
 | Zustellung: gICS refused "unknown template" | Import the template into gICS (same domain, name and version), then "Erneut senden". |
 | Start fails with "Delivery settings are wrong" | A required delivery property is missing for the chosen target (the message names it). |
+| Start log shows `First administrator created` with a password | Use it for `admin` (user name `admin`); you must change it. It is shown once. Set `econsent.auth.initial-admin-password` to choose it yourself. |
+| Every page shows the login again / "Ihre Sitzung ist abgelaufen" | Idle timeout (30 min) or the account was changed/disabled. Sign in again. |
+| Login says "Too many failed logins" | The account is locked for 15 minutes; an Admin can unlock it under Benutzer. |
+| `403 CSRF` | The page was open from before a restart or login in another tab. Reload the page. |
+| Start fails: `econsent.auth.mode=off is only allowed while server.address is a loopback address` | Intended: no login is only allowed on this computer. |
+| Browser cannot log in from another address | The login cookie is `SameSite=Strict` and CORS allows only `econsent.cors.allowed-origins`; open the app on `http://localhost:5173`. |
 | Data gone after restart | `econsent.storage` is `memory` (default). Use `postgres`, see [Storage](#storage-memory-or-postgresql). |
 | Start fails: "The database cannot be reached" | PostgreSQL is not running, or `econsent.db.url`, user or `ECONSENT_DB_PASSWORD` is wrong. Start it with `docker compose up -d` and check `docker compose ps`. |
 | Start fails: "The database migration failed" | The schema was changed by hand or a migration file was edited. Migrations are never edited after they ran; restore a backup or use a new empty database. |
@@ -507,10 +578,11 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 
 * With `econsent.storage=memory` (default) all data is lost on restart; use `postgres` for real use.
 * Form versions, consents and PDFs are never deleted by the application; there is no retention or deletion function yet (needed for GDPR erasure and retention rules).
-* No staff login, roles or audit log. This includes the **Administration** pages: anybody who can reach the server can change form versions and validity. Keep the server on `127.0.0.1` until a login exists.
+* Login is local users only; Keycloak / OpenID Connect (`econsent.auth.mode=oidc`) follows. No self-service password reset (an Admin sets a start password), no two-factor login.
+* The audit log is not tamper-proof against a database administrator and is not exported anywhere; the application never deletes it (no retention function yet).
 * With `econsent.storage=memory` the delivery queue and the consents are lost on restart. With `postgres` they survive: the queue continues where it stopped, and complete consents without a record are queued at the start.
-* The gICS delivery uses SOAP and was not tested against a real gICS. There is no duplicate check on the gICS side: sending a consent twice (for example after a timeout) can create two entries.
-* The delivery pages are part of the unauthenticated administration (see above); delivery secrets belong in environment variables.
+* The gICS delivery uses SOAP and was tested against a gICS in Docker. gICS refuses a second identical consent ("already exists"); that answer counts as delivered.
+* Delivery secrets belong in environment variables.
 * Patient resolution and a gICS pre-check (is there already a consent?) are not built; the patient reference is entered by staff.
 * Revocation (Widerruf), legal representatives, interpreters and minors are not modelled.
 * Two site-specific placeholders of the MII text (biobank details) are still blank.

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useAuth } from './AuthGate.jsx';
 import SignaturePad from './SignaturePad.jsx';
 import { Chip, ErrorPanel, PageTitle } from './Common.jsx';
 import {
@@ -12,8 +13,9 @@ import { useLoad } from './useLoad.js';
 export default function Countersign({ api, id }) {
   const memory = useMemo(() => createCountersignMemory(id), [id]);
   const profile = useMemo(() => staffProfile.load(), []);
+  const auth = useAuth();
   const { data: doc, error, loading, reload } = useLoad(() => api.getDocument(id), [id]);
-  const [name, setName] = useState(profile.name);
+  const [name, setName] = useState(profile.name || auth?.user?.displayName || '');
   const [choice, setChoice] = useState(functionChoice(profile.function));
   const [other, setOther] = useState(functionChoice(profile.function) === OTHER ? profile.function : '');
   const [signed, setSigned] = useState(false);

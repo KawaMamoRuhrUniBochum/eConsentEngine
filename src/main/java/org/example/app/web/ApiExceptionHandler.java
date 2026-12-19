@@ -1,5 +1,6 @@
 package org.example.app.web;
 
+import org.example.app.auth.AuthException;
 import org.example.app.service.ConflictException;
 import org.example.app.service.FormCheckFailedException;
 import org.example.app.service.NotFoundException;
@@ -21,6 +22,20 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(NotFoundException.class)
     ProblemDetail notFound(NotFoundException e) { return problem(HttpStatus.NOT_FOUND, e.getMessage()); }
+
+    @ExceptionHandler(AuthException.class)
+    ProblemDetail auth(AuthException e) {
+        HttpStatus st = switch (e.getKind()) {
+            case BAD_CREDENTIALS -> HttpStatus.UNAUTHORIZED;
+            case LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
+            case DISABLED, FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case PASSWORD_POLICY -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case CONFLICT -> HttpStatus.CONFLICT;
+        };
+        ProblemDetail p = problem(st, e.getMessage());
+        p.setProperty("code", e.getKind().name());
+        return p;
+    }
 
     @ExceptionHandler(ConflictException.class)
     ProblemDetail conflict(ConflictException e) { return problem(HttpStatus.CONFLICT, e.getMessage()); }

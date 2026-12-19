@@ -1,6 +1,9 @@
 /**
  * Thin client for the backend REST API. Every failure becomes an ApiError with a `kind` the UI can switch on:
  *   network    the server could not be reached (retrying with the same idempotency key is safe)
+ *   unauthenticated 401, not signed in (or wrong user name / password at login)
+ *   forbidden  403, the role is not allowed; code CSRF / PASSWORD_CHANGE_REQUIRED become kinds csrf / password_change
+ *   locked     429, too many failed logins
  *   not_found  404, unknown session
  *   conflict   409, e.g. the session was already submitted with another key
  *   expired    410, the session ran out
@@ -8,7 +11,7 @@
  *   bad_request 400, server 5xx, http for everything else
  */
 export class ApiError extends Error {
-  constructor({ kind, status = 0, title = '', detail = '', problems = [] }) {
+  constructor({ kind, status = 0, title = '', detail = '', problems = [], code = '' }) {
     super(detail || title || kind);
     this.name = 'ApiError';
     this.kind = kind;
@@ -16,10 +19,14 @@ export class ApiError extends Error {
     this.title = title;
     this.detail = detail;
     this.problems = problems;
+    this.code = code;
   }
 }
 
 export function kindForStatus(status) {
+  if (status === 401) return 'unauthenticated';
+  if (status === 403) return 'forbidden';
+  if (status === 429) return 'locked';
   if (status === 404) return 'not_found';
   if (status === 409) return 'conflict';
   if (status === 410) return 'expired';
@@ -32,14 +39,21 @@ export function kindForStatus(status) {
 const isForm = (b) => typeof FormData !== 'undefined' && b instanceof FormData;
 
 export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
+  // The login is a cookie (HttpOnly, the page cannot read it). State-changing calls also send the CSRF token the server gave at login.
+  let csrf = null;
+  let onUnauthorized = null;
+
   async function request(method, path, body, accept = 'application/json') {
     let res;
+    const headers = body === undefined || isForm(body)
+      ? { Accept: accept }
+      : { Accept: accept, 'Content-Type': 'application/json' };
+    if (csrf && method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = csrf;
     try {
       res = await fetchImpl(baseUrl + path, {
         method,
-        headers: body === undefined || isForm(body)
-          ? { Accept: accept }
-          : { Accept: accept, 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers,
         body: body === undefined ? undefined : isForm(body) ? body : JSON.stringify(body),
       });
     } catch (e) {
@@ -53,8 +67,13 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
       data = null; // a body that is not JSON is treated as empty
     }
     if (!res.ok) {
+      let kind = kindForStatus(res.status);
+      if (res.status === 403 && data?.code === 'PASSWORD_CHANGE_REQUIRED') kind = 'password_change';
+      else if (res.status === 403 && data?.code === 'CSRF') kind = 'csrf';
+      if (res.status === 401 && path !== '/auth/login' && onUnauthorized) onUnauthorized();
       throw new ApiError({
-        kind: kindForStatus(res.status),
+        kind,
+        code: typeof data?.code === 'string' ? data.code : '',
         status: res.status,
         title: data?.title ?? '',
         detail: data?.detail ?? '',
@@ -65,6 +84,39 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
   }
 
   return {
+    /** Called once when a request other than the login is answered with 401 (the login ran out). */
+    setOnUnauthorized: (fn) => { onUnauthorized = fn; },
+    // ---- login ----
+    /** Resolves with {username, displayName, roles[], csrfToken, mustChangePassword, mode}. 401 = wrong user name or password, 429 = locked. */
+    login: async (username, password) => {
+      const me = (await request('POST', '/auth/login', { username, password })).data;
+      csrf = me?.csrfToken ?? null;
+      return me;
+    },
+    /** The current login, or an ApiError of kind unauthenticated. */
+    me: async () => {
+      const me = (await request('GET', '/auth/me')).data;
+      csrf = me?.csrfToken ?? null;
+      return me;
+    },
+    logout: async () => {
+      try { await request('POST', '/auth/logout'); } finally { csrf = null; }
+    },
+    changePassword: async (oldPassword, newPassword) => { await request('POST', '/auth/password', { oldPassword, newPassword }); },
+    // ---- user administration (ADMIN) ----
+    listUsers: async () => (await request('GET', '/admin/users')).data ?? [],
+    createUser: async (body) => (await request('POST', '/admin/users', body)).data,
+    updateUser: async (id, body) => (await request('PUT', `/admin/users/${encodeURIComponent(id)}`, body)).data,
+    resetUserPassword: async (id, password) => { await request('POST', `/admin/users/${encodeURIComponent(id)}/password`, { password }); },
+    unlockUser: async (id) => { await request('POST', `/admin/users/${encodeURIComponent(id)}/unlock`); },
+    /** {total, limit, offset, entries[]} newest first. Filters: from, to (ISO), actor, action (may end with *), outcome. */
+    listAudit: async (f = {}) => {
+      const p = new URLSearchParams();
+      for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== null && String(v).trim() !== '') p.set(k, String(v).trim());
+      const qs = p.toString();
+      return (await request('GET', '/admin/audit' + (qs ? `?${qs}` : ''))).data;
+    },
+    // ---- consents, forms, sessions ----
     listFormVersions: async () => (await request('GET', '/form-versions')).data ?? [],
     startSession: async (body) => (await request('POST', '/sessions', body)).data,
     getForm: async (sessionId) => (await request('GET', `/sessions/${encodeURIComponent(sessionId)}/form`)).data,

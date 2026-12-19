@@ -19,7 +19,42 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const FORM = JSON.parse(readFileSync(join(here, 'form-1.7.b.json'), 'utf8'));
 
-export function createMock({ origin = 'http://localhost:5173', delivery = 'none' } = {}) {
+// Login: createMock({ auth: 'local' }) behaves like econsent.auth.mode=local (cookie, CSRF token, roles, lockout, audit log).
+// Default is auth 'off' (everybody is an administrator), so the older tests need no login.
+// Test users (password in every case 'correct horse battery'): admin (ADMIN), staff (STAFF), doctor (DOCTOR),
+// auditor (AUDITOR), multi (STAFF+DOCTOR), newbie (STAFF, must change the password at the first login).
+export function createMock({ origin = 'http://localhost:5173', delivery = 'none', auth = 'off' } = {}) {
+  const PW = 'correct horse battery';
+  const mkUser = (username, displayName, roles, extra = {}) => ({ id: `u-${username}`, username, displayName, password: PW, roles, enabled: true, mustChangePassword: false, failedLogins: 0, lockedUntil: null, createdAt: new Date().toISOString(), lastLoginAt: null, ...extra });
+  const users = new Map([
+    ['admin', mkUser('admin', 'Admin Alice', ['ADMIN'])],
+    ['staff', mkUser('staff', 'Station Sven', ['STAFF'])],
+    ['doctor', mkUser('doctor', 'Dr. Dora Doktor', ['DOCTOR'])],
+    ['auditor', mkUser('auditor', 'Revisor Rita', ['AUDITOR'])],
+    ['multi', mkUser('multi', 'Multi Max', ['STAFF', 'DOCTOR'])],
+    ['newbie', mkUser('newbie', 'Neu Nina', ['STAFF'], { mustChangePassword: true })],
+  ]);
+  const authSessions = new Map(); // token -> {userId, csrf}
+  const audit = [];
+  const RULES = [
+    // method, regex, roles (null = public, '*' = any signed in)
+    ['POST', /^\/auth\/login$/, null], ['POST', /^\/auth\/logout$/, '*'], ['GET', /^\/auth\/me$/, '*'], ['POST', /^\/auth\/password$/, '*'],
+    ['GET', /^\/sessions\/[^/]+\/form$/, null], ['POST', /^\/sessions\/[^/]+\/submission$/, null],
+    ['POST', /^\/sessions$/, ['STAFF']], ['GET', /^\/sessions$/, ['STAFF', 'DOCTOR']], ['POST', /^\/sessions\/[^/]+\/cancel$/, ['STAFF']],
+    ['GET', /^\/form-versions$/, ['STAFF', 'DOCTOR', 'ADMIN']],
+    ['GET', /^\/consents(\/[^/]+(\/(document|fhir|pdf|pdf\/info))?)?$/, ['STAFF', 'DOCTOR', 'AUDITOR']],
+    ['POST', /^\/consents\/[^/]+\/countersignature$/, ['DOCTOR']], ['POST', /^\/documents\/verify$/, ['STAFF', 'DOCTOR', 'AUDITOR']],
+    ['GET', /^\/admin\/audit$/, ['ADMIN', 'AUDITOR']],
+  ];
+  const adminOnly = /^\/admin\//;
+  const decide = (method, path) => {
+    for (const [m, re, roles] of RULES) if (m === method && re.test(path)) return roles;
+    return adminOnly.test(path) ? ['ADMIN'] : undefined;
+  };
+  const logAudit = (actor, action, outcome, detail = '') => audit.push({ id: audit.length + 1, at: new Date().toISOString(), actor, roles: '', action, targetType: null, targetId: null, outcome, ip: '127.0.0.1', detail });
+  const userDto = (u) => ({ id: u.id, username: u.username, displayName: u.displayName, roles: u.roles, enabled: u.enabled, mustChangePassword: u.mustChangePassword, locked: Boolean(u.lockedUntil && u.lockedUntil > Date.now()), failedLogins: u.failedLogins, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt });
+  const meDto = (u, csrf) => ({ username: u.username, displayName: u.displayName, roles: u.roles, csrfToken: csrf, mustChangePassword: u.mustChangePassword, mode: 'local' });
+
   const deliveryState = { target: delivery, down: false, records: new Map() };
   const versions = [{ id: 'fv-1', templateKey: FORM.templateKey, status: 'ACTIVE', createdAt: new Date().toISOString() }];
   // ---- admin state: every version also has policies/validity; the tablet list only shows ACTIVE ones ----
@@ -285,9 +320,10 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
 
   const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': '*' });
+      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-CSRF-Token' });
       return res.end();
     }
     const chunks = [];
@@ -301,6 +337,97 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       const url = new URL(req.url, 'http://localhost');
       const path = url.pathname;
       let m;
+
+      // ---- login (same behaviour as the Java RequestGate) ----
+      const cookieToken = /(?:^|;\s*)econsent_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+      let actor = null;
+      if (auth === 'off') {
+        if (req.method === 'GET' && path === '/auth/me') return send(res, 200, { username: 'auth-off', displayName: 'Anmeldung aus', roles: ['ADMIN', 'STAFF', 'DOCTOR', 'AUDITOR'], csrfToken: null, mustChangePassword: false, mode: 'off' });
+      } else {
+        const rule = decide(req.method, path);
+        const sess = cookieToken ? authSessions.get(cookieToken) : null;
+        actor = sess ? users.get(sess.username.toLowerCase()) : null;
+        if (actor && !actor.enabled) { authSessions.delete(cookieToken); actor = null; }
+        if (rule === undefined) return problem(res, 404, 'NOT_FOUND', 'No such endpoint.');
+        if (rule !== null) {
+          if (!actor) { if (path !== '/auth/me') logAudit('anonymous', path, 'DENIED', 'not signed in'); return send(res, 401, { status: 401, title: 'UNAUTHENTICATED', detail: 'Please sign in.', code: 'UNAUTHENTICATED' }, { 'Content-Type': 'application/problem+json' }); }
+          if (actor.mustChangePassword && !path.startsWith('/auth/')) return send(res, 403, { status: 403, title: 'PASSWORD_CHANGE_REQUIRED', detail: 'You must set a new password first.', code: 'PASSWORD_CHANGE_REQUIRED' }, { 'Content-Type': 'application/problem+json' });
+          if (req.method !== 'GET' && req.headers['x-csrf-token'] !== sess.csrf) return send(res, 403, { status: 403, title: 'CSRF', detail: 'CSRF token missing or wrong.', code: 'CSRF' }, { 'Content-Type': 'application/problem+json' });
+          if (rule !== '*' && !actor.roles.some((r) => rule.includes(r))) { logAudit(actor.username, path, 'DENIED', 'role missing'); return send(res, 403, { status: 403, title: 'FORBIDDEN', detail: 'Your role is not allowed to do this.', code: 'FORBIDDEN' }, { 'Content-Type': 'application/problem+json' }); }
+          if (!path.startsWith('/auth/') && path !== '/admin/delivery') logAudit(actor.username, `${req.method} ${path}`.replace(/^GET \/consents$/, 'consent.list'), 'SUCCESS');
+        }
+        const authProblem = (status, code, detail) => send(res, status, { status, title: code, detail, code }, { 'Content-Type': 'application/problem+json' });
+        if (req.method === 'POST' && path === '/auth/login') {
+          const u = users.get(String(body.username ?? '').toLowerCase());
+          if (!u) { logAudit(body.username ?? '', 'auth.login', 'DENIED', 'unknown user'); return authProblem(401, 'BAD_CREDENTIALS', 'User name or password is wrong.'); }
+          if (u.lockedUntil && u.lockedUntil > Date.now()) return authProblem(429, 'LOCKED', 'Too many failed logins. Try again later or ask an administrator.');
+          if (body.password !== u.password) {
+            u.failedLogins += 1;
+            if (u.failedLogins >= 3) { u.lockedUntil = Date.now() + 15 * 60_000; u.failedLogins = 0; }
+            logAudit(u.username, 'auth.login', 'DENIED', 'wrong password');
+            return authProblem(401, 'BAD_CREDENTIALS', 'User name or password is wrong.');
+          }
+          if (!u.enabled) return authProblem(403, 'DISABLED', 'This account is disabled.');
+          u.failedLogins = 0; u.lockedUntil = null; u.lastLoginAt = new Date().toISOString();
+          const token = randomUUID(); const csrf = randomUUID();
+          authSessions.set(token, { username: u.username, csrf });
+          logAudit(u.username, 'auth.login', 'SUCCESS');
+          return send(res, 200, meDto(u, csrf), { 'Set-Cookie': `econsent_session=${token}; HttpOnly; SameSite=Strict; Path=/` });
+        }
+        if (req.method === 'POST' && path === '/auth/logout') {
+          authSessions.delete(cookieToken); logAudit(actor.username, 'auth.logout', 'SUCCESS');
+          res.writeHead(204, { 'Set-Cookie': 'econsent_session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/' }); return res.end();
+        }
+        if (req.method === 'GET' && path === '/auth/me') return send(res, 200, meDto(actor, sess.csrf));
+        if (req.method === 'POST' && path === '/auth/password') {
+          if (body.oldPassword !== actor.password) return authProblem(422, 'PASSWORD_POLICY', 'The current password is wrong.');
+          if (!body.newPassword || body.newPassword.length < 12) return authProblem(422, 'PASSWORD_POLICY', 'The password needs at least 12 characters.');
+          actor.password = body.newPassword; actor.mustChangePassword = false;
+          for (const [t, x] of authSessions) if (x.username === actor.username && t !== cookieToken) authSessions.delete(t);
+          logAudit(actor.username, 'auth.password.change', 'SUCCESS');
+          res.writeHead(204); return res.end();
+        }
+        if (path === '/admin/users' || path.startsWith('/admin/users/')) {
+          if (req.method === 'GET' && path === '/admin/users') return send(res, 200, [...users.values()].sort((a, b) => a.username.localeCompare(b.username)).map(userDto));
+          if (req.method === 'POST' && path === '/admin/users') {
+            const name = String(body.username ?? '').trim();
+            if (!/^[A-Za-z0-9._@-]{3,64}$/.test(name)) return authProblem(409, 'CONFLICT', 'User name: 3-64 characters, letters, digits and . _ @ - only.');
+            if (users.has(name.toLowerCase())) return authProblem(409, 'CONFLICT', `The user name is already taken: ${name}`);
+            if (!body.password || body.password.length < 12) return authProblem(422, 'PASSWORD_POLICY', 'The password needs at least 12 characters.');
+            const u = mkUser(name.toLowerCase(), body.displayName, body.roles ?? [], { password: body.password, mustChangePassword: body.mustChangePassword !== false });
+            u.username = name; users.set(name.toLowerCase(), u); logAudit(actor.username, 'user.create', 'SUCCESS', name);
+            return send(res, 201, userDto(u));
+          }
+          const um = /^\/admin\/users\/([^/]+)(\/password|\/unlock)?$/.exec(path);
+          const target = um && [...users.values()].find((x) => x.id === um[1]);
+          if (!target) return authProblem(409, 'CONFLICT', 'Unknown user.');
+          if (req.method === 'PUT' && !um[2]) {
+            const losesAdmin = target.enabled && target.roles.includes('ADMIN') && (body.enabled === false || !body.roles.includes('ADMIN'));
+            if (losesAdmin && target.username === actor.username) return authProblem(409, 'CONFLICT', 'You cannot remove your own administrator rights or disable yourself.');
+            target.displayName = body.displayName; target.roles = body.roles; target.enabled = body.enabled !== false;
+            for (const [t, x] of authSessions) if (x.username === target.username) authSessions.delete(t);
+            logAudit(actor.username, 'user.update', 'SUCCESS', target.username);
+            return send(res, 200, userDto(target));
+          }
+          if (req.method === 'POST' && um[2] === '/password') {
+            if (!body.password || body.password.length < 12) return authProblem(422, 'PASSWORD_POLICY', 'The password needs at least 12 characters.');
+            target.password = body.password; target.mustChangePassword = true;
+            for (const [t, x] of authSessions) if (x.username === target.username) authSessions.delete(t);
+            logAudit(actor.username, 'user.password.reset', 'SUCCESS', target.username);
+            res.writeHead(204); return res.end();
+          }
+          if (req.method === 'POST' && um[2] === '/unlock') { target.lockedUntil = null; target.failedLogins = 0; res.writeHead(204); return res.end(); }
+        }
+        if (req.method === 'GET' && path === '/admin/audit') {
+          const q = url.searchParams;
+          let list = [...audit].reverse();
+          if (q.get('actor')) list = list.filter((e) => e.actor.toLowerCase() === q.get('actor').toLowerCase());
+          if (q.get('outcome')) list = list.filter((e) => e.outcome === q.get('outcome'));
+          if (q.get('action')) { const a = q.get('action'); list = list.filter((e) => (a.endsWith('*') ? e.action.startsWith(a.slice(0, -1)) : e.action === a)); }
+          const offset = Number(q.get('offset') ?? 0); const limit = Number(q.get('limit') ?? 100);
+          return send(res, 200, { total: list.length, limit, offset, entries: list.slice(offset, offset + limit) });
+        }
+      }
 
       if (req.method === 'GET' && path === '/form-versions') return send(res, 200, versions.filter((v) => v.status === 'ACTIVE'));
 
@@ -444,6 +571,8 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
   return {
     server,
     log,
+    audit,
+    users,
     /** Test helper: a complete (countersigned) consent for the given patient. */
     seedComplete: (patientRef, patientName = '') => {
       const id = randomUUID();

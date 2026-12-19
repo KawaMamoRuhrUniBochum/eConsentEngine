@@ -2,6 +2,12 @@ package org.example.app.web;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import org.example.app.auth.InMemoryAuditStore;
+import org.example.app.auth.InMemoryAuthSessionStore;
+import org.example.app.auth.InMemoryUserStore;
+import org.example.app.auth.JdbcAuditStore;
+import org.example.app.auth.JdbcAuthSessionStore;
+import org.example.app.auth.JdbcUserStore;
 import org.example.app.delivery.InMemoryDeliveryStore;
 import org.example.app.delivery.JdbcDeliveryStore;
 import org.example.app.store.InMemoryConsentStore;
@@ -45,7 +51,8 @@ public class StorageConfig {
             case "memory" -> {
                 logger.info("Storage: memory. All data is lost when the application stops (econsent.storage=postgres keeps it).");
                 yield new Stores("memory", new InMemoryFormVersionStore(), new InMemorySessionStore(), new InMemoryConsentStore(),
-                        new InMemoryPdfStore(), new InMemoryPolicyCatalogStore(), new InMemoryDeliveryStore(), null);
+                        new InMemoryPdfStore(), new InMemoryPolicyCatalogStore(), new InMemoryDeliveryStore(),
+                        new InMemoryUserStore(), new InMemoryAuthSessionStore(), new InMemoryAuditStore(), null);
             }
             case "postgres" -> postgres(url, username, password, poolSize, migrate);
             default -> throw new IllegalStateException("econsent.storage must be memory or postgres, got: " + storage);
@@ -81,6 +88,7 @@ public class StorageConfig {
         logger.info("Storage: PostgreSQL {}", url);
         Db db = new Db(ds);
         return new Stores("postgres", new JdbcFormVersionStore(db), new JdbcSessionStore(db), new JdbcConsentStore(db),
-                new JdbcPdfStore(db), new JdbcPolicyCatalogStore(db), new JdbcDeliveryStore(db), ds);
+                new JdbcPdfStore(db), new JdbcPolicyCatalogStore(db), new JdbcDeliveryStore(db),
+                new JdbcUserStore(db), new JdbcAuthSessionStore(db), new JdbcAuditStore(db), ds);
     }
 }

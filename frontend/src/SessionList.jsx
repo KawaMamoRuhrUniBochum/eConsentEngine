@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useCan } from './AuthGate.jsx';
 import { Chip, ErrorPanel, PageTitle } from './Common.jsx';
 import { describeStaffError, formatDateTime, sessionStateInfo } from './staff.js';
 import { useLoad } from './useLoad.js';
@@ -7,6 +8,7 @@ const linkOf = (id) => `${location.origin}${location.pathname}#/s/${id}`;
 
 /** Sessions that were started: open ones can be taken to a tablet again or cancelled. */
 export default function SessionList({ api }) {
+  const canCancel = useCan('STAFF');
   const { data, error, loading, reload } = useLoad(() => api.listSessions(), [], 30000);
   const [actionError, setActionError] = useState(null);
   const [copied, setCopied] = useState(null);
@@ -50,7 +52,7 @@ export default function SessionList({ api }) {
                         <>
                           <a className="btn small primary" href={`#/s/${encodeURIComponent(s.sessionId)}`} data-testid="open-session">Auf diesem Tablet öffnen</a>
                           <button type="button" className="btn small" onClick={() => copy(s)}>{copied === s.sessionId ? 'Kopiert' : 'Link kopieren'}</button>
-                          <button type="button" className="btn small danger" onClick={() => cancel(s)} data-testid="cancel-session">Abbrechen</button>
+                          {canCancel && <button type="button" className="btn small danger" onClick={() => cancel(s)} data-testid="cancel-session">Abbrechen</button>}
                         </>
                       )}
                       {s.state === 'SUBMITTED' && s.consentId && <a className="btn small" href={`#/consents/${encodeURIComponent(s.consentId)}`}>Einwilligung</a>}
