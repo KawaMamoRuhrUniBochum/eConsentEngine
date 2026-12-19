@@ -286,6 +286,20 @@ class TargetsTest {
     }
 
     @Test
+    @DisplayName("gICS: 'already exists' means an earlier attempt arrived (time-out): counts as delivered; other faults stay errors")
+    void gicsAlreadyExists() throws Exception {
+        try (Fake f = new Fake()) {
+            f.handler = s -> new Object[]{500, "<soap:Envelope><soap:Body><soap:Fault><faultcode>soap:Server</faultcode><faultstring>The consent already exists</faultstring></soap:Fault></soap:Body></soap:Envelope>"};
+            String ref = new GicsSoapTarget(f.url(), HTTP, none(), T, GicsSoapTarget.Settings.defaults()).deliver(payload());
+            assertTrue(ref.contains("war bereits vorhanden"), ref);
+            GicsSoapTarget.Settings off = new GicsSoapTarget.Settings("/gics/gicsService", "Pseudonym", "Patient/", "", "CONSENT", "", "eConsent", "ACCEPTED", "UNKNOWN", "");
+            assertThrows(DeliveryException.class, () -> new GicsSoapTarget(f.url(), HTTP, none(), T, off).deliver(payload()));
+            f.handler = s -> new Object[]{500, "<soap:Envelope><soap:Body><soap:Fault><faultstring>Unknown template</faultstring></soap:Fault></soap:Body></soap:Envelope>"};
+            assertThrows(DeliveryException.class, () -> new GicsSoapTarget(f.url(), HTTP, none(), T, GicsSoapTarget.Settings.defaults()).deliver(payload()));
+        }
+    }
+
+    @Test
     @DisplayName("gICS: a SOAP fault (even with HTTP 500) is a business failure with gICS's message, not retried")
     void gicsFault() throws Exception {
         try (Fake f = new Fake()) {

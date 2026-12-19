@@ -18,7 +18,16 @@ public final class GicsSoapTarget extends HttpTargetSupport {
     /** Settings that depend on the gICS domain. */
     public record Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
                            String templateType, String qualityControlType, String qualityControlInspector,
-                           String textModuleState, String unansweredState) {
+                           String textModuleState, String unansweredState, String alreadyExistsPattern) {
+        public static final String DEFAULT_ALREADY_EXISTS = "(?i)already exist|existiert bereits|bereits vorhanden|bereits existiert|duplicate";
+
+        public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
+                        String templateType, String qualityControlType, String qualityControlInspector,
+                        String textModuleState, String unansweredState) {
+            this(servicePath, signerIdType, signerIdStripPrefix, signingPlace, templateType, qualityControlType, qualityControlInspector,
+                    textModuleState, unansweredState, DEFAULT_ALREADY_EXISTS);
+        }
+
         public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
                         String templateType, String qualityControlType, String qualityControlInspector) {
             this(servicePath, signerIdType, signerIdStripPrefix, signingPlace, templateType, qualityControlType, qualityControlInspector,
@@ -33,10 +42,12 @@ public final class GicsSoapTarget extends HttpTargetSupport {
     private static final java.util.Set<String> STATES = java.util.Set.of("ACCEPTED", "DECLINED", "UNKNOWN", "NOT_ASKED", "NOT_CHOSEN");
 
     private final Settings s;
+    private final Pattern alreadyExists;
 
     public GicsSoapTarget(String baseUrl, HttpClient client, HttpAuth auth, Duration timeout, Settings settings) {
         super(baseUrl, client, auth, timeout);
         this.s = settings;
+        this.alreadyExists = settings.alreadyExistsPattern() == null || settings.alreadyExistsPattern().isBlank() ? null : Pattern.compile(settings.alreadyExistsPattern());
         if (settings.signerIdType() == null || settings.signerIdType().isBlank()) throw new IllegalArgumentException("signer-id-type is required");
         if (!STATES.contains(settings.textModuleState()) || !STATES.contains(settings.unansweredState()))
             throw new IllegalArgumentException("text-module-state and unanswered-state must be one of " + STATES);
@@ -55,7 +66,12 @@ public final class GicsSoapTarget extends HttpTargetSupport {
                 .POST(HttpRequest.BodyPublishers.ofString(envelope)).build();
         HttpResponse<String> res = send(req);
         String fault = faultOf(res.body());
-        if (fault != null) throw new DeliveryException("gICS refused the consent: " + fault, false);
+        if (fault != null) {
+            // The key of a consent is template + signer id + signing time, so "already exists" can only be this very consent:
+            // an earlier attempt reached gICS but its answer was lost (time-out). That is a success, not an error.
+            if (alreadyExists != null && alreadyExists.matcher(fault).find()) return "gICS " + p.templateKey() + " / " + signerId(p) + " (war bereits vorhanden)";
+            throw new DeliveryException("gICS refused the consent: " + fault, false);
+        }
         int status = res.statusCode();
         if (status < 200 || status >= 300) throw new DeliveryException("gICS answered " + status + ": " + shorten(res.body()), retryable(status));
         return "gICS " + p.templateKey() + " / " + signerId(p);

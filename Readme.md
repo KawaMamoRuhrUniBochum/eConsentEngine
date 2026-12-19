@@ -168,10 +168,10 @@ or a command line argument (`--econsent.session-ttl-minutes=30`).
 | `econsent.delivery.poll-seconds` | `10` | How often the worker looks for consents to send. |
 | `econsent.delivery.max-attempts` | `8` | Attempts before a delivery is marked **failed**. |
 | `econsent.delivery.backoff-seconds` / `backoff-max-minutes` | `30` / `30` | Waiting time after the first failure (doubles each time) and its upper limit. |
-| `econsent.delivery.timeout-seconds` | `30` | HTTP timeout. |
+| `econsent.delivery.timeout-seconds` | `60` | HTTP timeout (gICS can be slow right after it starts). |
 | `econsent.delivery.auth.*` | `none` | `type` = `none`, `basic`, `bearer`, `oauth2` (client credentials; for Keycloak) with `username`, `password`, `token`, `token-url`, `client-id`, `client-secret`, `scope`. Use `${...}` environment variables for secrets. |
 | `econsent.delivery.fhir.base-url`, `fhir.send-pdf` | empty, `true` | FHIR server base URL; also store the PDF as `DocumentReference`. |
-| `econsent.delivery.gics.*` | see section | `base-url`, `service-path`, `signer-id-type`, `signer-id-strip-prefix`, `signing-place`, `template-type`, `quality-control-type`, `quality-control-inspector`, `text-module-state`, `unanswered-state`. |
+| `econsent.delivery.gics.*` | see section | `base-url`, `service-path`, `signer-id-type`, `signer-id-strip-prefix`, `signing-place`, `template-type`, `quality-control-type`, `quality-control-inspector`, `text-module-state`, `unanswered-state`, `already-exists-pattern`. |
 | `econsent.seal.keystore` | empty | PKCS#12 file with the institution's certificate. Empty means: PDFs are **not sealed**. |
 | `econsent.seal.password` | empty | Keystore password. Use `${SEAL_PASSWORD}` and an environment variable. |
 | `econsent.seal.alias` | first key | Which key in the keystore to use. |
@@ -319,6 +319,8 @@ What must be prepared in gICS first:
 2. The identifier type in `signer-id-type` must exist in the gICS domain. The patient reference entered by staff is sent as the id of that type.
 3. gICS wants a state for **every** module of the template, also the text-only ones (intro texts, Geltungsdauer, Widerrufsrecht), otherwise it answers "missing module ...". The engine sends all modules of the uploaded template: answered questions as `ACCEPTED` / `DECLINED`, text-only modules with `gics.text-module-state` (default `ACCEPTED`), a question without answer with `gics.unanswered-state` (default `UNKNOWN`). The signatures are sent as images.
 4. If gICS runs with Keycloak, set `auth.type: oauth2` with `token-url`, `client-id`, `client-secret` (from the environment).
+
+If an attempt times out although gICS stored the consent, the next attempt gets "already exists" from gICS. The engine treats a fault that matches `gics.already-exists-pattern` as **delivered** (the key of a consent is template, signer id and signing time, so it can only be the same consent). Adjust the pattern to the exact text of your gICS if needed.
 
 Connection test: reads the WSDL (`[base][service-path]?wsdl`). A SOAP fault from gICS (for example unknown template) is **not** retried automatically,
 because retrying cannot fix it; the delivery is marked failed with gICS's message. Fix the cause and press "Erneut senden".

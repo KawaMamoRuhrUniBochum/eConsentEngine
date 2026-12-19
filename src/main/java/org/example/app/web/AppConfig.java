@@ -127,7 +127,7 @@ public class AppConfig {
     DeliveryService deliveryService(DeliveryStore store, ConsentStore consents, SessionStore sessions, FormVersionStore formVersions,
                                     ConsentPdfService pdfs, DeliveryConfig config, Clock clock,
                                     @Value("${econsent.delivery.target:none}") String kind,
-                                    @Value("${econsent.delivery.timeout-seconds:10}") long timeoutSeconds,
+                                    @Value("${econsent.delivery.timeout-seconds:60}") long timeoutSeconds,
                                     @Value("${econsent.delivery.auth.type:none}") String authType,
                                     @Value("${econsent.delivery.auth.username:}") String username,
                                     @Value("${econsent.delivery.auth.password:}") String password,
@@ -147,7 +147,8 @@ public class AppConfig {
                                     @Value("${econsent.delivery.gics.quality-control-type:}") String qcType,
                                     @Value("${econsent.delivery.gics.quality-control-inspector:eConsent}") String qcInspector,
                                     @Value("${econsent.delivery.gics.text-module-state:ACCEPTED}") String textModuleState,
-                                    @Value("${econsent.delivery.gics.unanswered-state:UNKNOWN}") String unansweredState) {
+                                    @Value("${econsent.delivery.gics.unanswered-state:UNKNOWN}") String unansweredState,
+                                    @Value("${econsent.delivery.gics.already-exists-pattern:" + GicsSoapTarget.Settings.DEFAULT_ALREADY_EXISTS + "}") String alreadyExists) {
         DeliveryTarget target = null;
         String k = kind == null ? "none" : kind.trim().toLowerCase(java.util.Locale.ROOT);
         if (!k.equals("none")) {
@@ -159,7 +160,7 @@ public class AppConfig {
                     case "fhir" -> new FhirServerTarget(fhirUrl, http, auth, timeout, sendPdf);
                     case "gics" -> new GicsSoapTarget(gicsUrl, http, auth, timeout,
                             new GicsSoapTarget.Settings(servicePath, signerIdType, stripPrefix, signingPlace, templateType, qcType, qcInspector,
-                                    textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT)));
+                                    textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT), alreadyExists));
                     default -> throw new IllegalArgumentException("econsent.delivery.target must be none, fhir or gics, got: " + kind);
                 };
             } catch (IllegalArgumentException e) {
