@@ -54,3 +54,5 @@ econsent:
       template-type: CONSENT
       quality-control-type:                      # empty = send no quality control; otherwise a type defined in the gICS domain
       quality-control-inspector: eConsent
+      text-module-state: ACCEPTED                # state sent for modules that are only text (intro, Widerrufsrecht ...); gICS wants every module
+      unanswered-state: UNKNOWN                  # state for a question module without answer

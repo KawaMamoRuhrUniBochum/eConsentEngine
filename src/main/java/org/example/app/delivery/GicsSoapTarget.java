@@ -17,12 +17,20 @@ public final class GicsSoapTarget extends HttpTargetSupport {
 
     /** Settings that depend on the gICS domain. */
     public record Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
-                           String templateType, String qualityControlType, String qualityControlInspector) {
+                           String templateType, String qualityControlType, String qualityControlInspector,
+                           String textModuleState, String unansweredState) {
+        public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
+                        String templateType, String qualityControlType, String qualityControlInspector) {
+            this(servicePath, signerIdType, signerIdStripPrefix, signingPlace, templateType, qualityControlType, qualityControlInspector,
+                    "ACCEPTED", "UNKNOWN");
+        }
         public static Settings defaults() { return new Settings("/gics/gicsService", "Pseudonym", "Patient/", "", "CONSENT", "", "eConsent"); }
     }
 
     private static final String NS = "http://cm2.ttp.ganimed.icmvc.emau.org/";
     private static final Pattern FAULT = Pattern.compile("<faultstring[^>]*>(.*?)</faultstring>", Pattern.DOTALL);
+
+    private static final java.util.Set<String> STATES = java.util.Set.of("ACCEPTED", "DECLINED", "UNKNOWN", "NOT_ASKED", "NOT_CHOSEN");
 
     private final Settings s;
 
@@ -30,6 +38,8 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         super(baseUrl, client, auth, timeout);
         this.s = settings;
         if (settings.signerIdType() == null || settings.signerIdType().isBlank()) throw new IllegalArgumentException("signer-id-type is required");
+        if (!STATES.contains(settings.textModuleState()) || !STATES.contains(settings.unansweredState()))
+            throw new IllegalArgumentException("text-module-state and unanswered-state must be one of " + STATES);
         if (settings.servicePath() == null || !settings.servicePath().startsWith("/")) throw new IllegalArgumentException("service-path must start with /");
     }
 
@@ -49,6 +59,21 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         int status = res.statusCode();
         if (status < 200 || status >= 300) throw new DeliveryException("gICS answered " + status + ": " + shorten(res.body()), retryable(status));
         return "gICS " + p.templateKey() + " / " + signerId(p);
+    }
+
+    /**
+     * A state for EVERY module of the template, because gICS refuses a consent with "missing module": answered modules are
+     * ACCEPTED or DECLINED, text-only modules (no policies) get {@code text-module-state}, a question that has no answer gets
+     * {@code unanswered-state}. Without the module list of the template only the answered modules are sent.
+     */
+    Map<String, String> moduleStates(DeliveryPayload p) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (DeliveryPayload.ModuleRef m : p.modules() == null ? java.util.List.<DeliveryPayload.ModuleRef>of() : p.modules()) {
+            Boolean a = p.answers().get(m.key());
+            out.put(m.key(), a != null ? (a ? "ACCEPTED" : "DECLINED") : m.hasPolicies() ? s.unansweredState() : s.textModuleState());
+        }
+        p.answers().forEach((k, a) -> out.putIfAbsent(k, a ? "ACCEPTED" : "DECLINED"));
+        return out;
     }
 
     String signerId(DeliveryPayload p) {
@@ -74,11 +99,11 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         x.append("</consentTemplateKey><signerIds><id>").append(esc(signer)).append("</id><idType>").append(esc(s.signerIdType()))
                 .append("</idType></signerIds></key>");
         x.append("<moduleStates>");
-        for (Map.Entry<String, Boolean> a : p.answers().entrySet()) {
+        for (Map.Entry<String, String> a : moduleStates(p).entrySet()) {
             String[] m = split(a.getKey(), "module " + a.getKey());
             x.append("<entry><key>");
             key(x, m);
-            x.append("</key><value><consentState>").append(a.getValue() ? "ACCEPTED" : "DECLINED").append("</consentState></value></entry>");
+            x.append("</key><value><consentState>").append(a.getValue()).append("</consentState></value></entry>");
         }
         x.append("</moduleStates>");
         x.append("<patientSignatureIsFromGuardian>false</patientSignatureIsFromGuardian>");

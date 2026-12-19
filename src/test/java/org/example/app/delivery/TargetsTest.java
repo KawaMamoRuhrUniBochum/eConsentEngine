@@ -205,6 +205,53 @@ class TargetsTest {
         }
     }
 
+    private static final String TEMPLATE_JSON = """
+            {"modulesConsentModule":[
+              {"domainName":"MII","name":"BIOMAT_Intro","version":"1.6","title":"x"},
+              {"domainName":"MII","name":"BIOMAT_erheben_lagern_nutzen","version":"1.9","policiesAssignedConsentPolicy":[{"policyKey":"MII;P;1.0"}]},
+              {"domainName":"MII","name":"Widerrufsrecht","version":"1.6","text":"y"},
+              {"domainName":"MII","name":"Skipped","version":"1.0","policiesAssignedConsentPolicy":[{"policyKey":"MII;Q;1.0"}]}],
+             "templatesConsentTemplate":[{"domainName":"MII","Name":"Test","version":"1.72","modulesAssignedConsentModule":[
+              {"moduleKey":"MII;Widerrufsrecht;1.6","orderNumber":3},
+              {"moduleKey":"MII;BIOMAT_Intro;1.6","orderNumber":1},
+              {"moduleKey":"MII;BIOMAT_erheben_lagern_nutzen;1.9","orderNumber":2},
+              {"moduleKey":"MII;Skipped;1.0","orderNumber":4}]}]}
+            """;
+
+    @Test
+    @DisplayName("gICS: every module of the template gets a state, also the text-only ones (else gICS says 'missing module')")
+    void gicsSendsAllModules() throws Exception {
+        try (Fake f = new Fake()) {
+            var mods = TemplateModules.of(TEMPLATE_JSON, "MII;Test;1.72");
+            assertEquals(4, mods.size());
+            assertEquals("MII;BIOMAT_Intro;1.6", mods.get(0).key());
+            assertFalse(mods.get(0).hasPolicies());
+            assertTrue(mods.get(1).hasPolicies());
+            assertTrue(TemplateModules.of(TEMPLATE_JSON, "MII;Other;1").isEmpty());
+            assertTrue(TemplateModules.of("not json", "MII;Test;1.72").isEmpty());
+
+            DeliveryPayload p = payload();
+            java.util.Map<String, Boolean> answers = new java.util.LinkedHashMap<>();
+            answers.put("MII;BIOMAT_erheben_lagern_nutzen;1.9", true);
+            DeliveryPayload full = new DeliveryPayload(p.consentId(), "MII;Test;1.72", p.patientRef(), p.patientName(), p.institutionName(),
+                    p.consentJson(), p.signedAt(), answers, p.patientSignatureBase64(), p.patientSignerName(), p.countersignerName(),
+                    p.countersignerFunction(), p.countersignedAt(), p.countersignatureBase64(), p.pdf(), p.pdfSha256(), true, mods);
+            String x = new GicsSoapTarget(f.url(), HTTP, none(), T, GicsSoapTarget.Settings.defaults()).addConsentEnvelope(full);
+            assertTrue(x.contains("<name>BIOMAT_Intro</name><version>1.6</version></key><value><consentState>ACCEPTED</consentState>"), x);
+            assertTrue(x.contains("<name>Widerrufsrecht</name><version>1.6</version></key><value><consentState>ACCEPTED</consentState>"));
+            assertTrue(x.contains("<name>BIOMAT_erheben_lagern_nutzen</name><version>1.9</version></key><value><consentState>ACCEPTED</consentState>"));
+            assertTrue(x.contains("<name>Skipped</name><version>1.0</version></key><value><consentState>UNKNOWN</consentState>"));
+            assertTrue(x.indexOf("BIOMAT_Intro") < x.indexOf("BIOMAT_erheben_lagern_nutzen") && x.indexOf("BIOMAT_erheben_lagern_nutzen") < x.indexOf("Widerrufsrecht"), "template order");
+
+            GicsSoapTarget.Settings st = new GicsSoapTarget.Settings("/gics/gicsService", "Pseudonym", "Patient/", "", "CONSENT", "", "eConsent", "UNKNOWN", "DECLINED");
+            String y = new GicsSoapTarget(f.url(), HTTP, none(), T, st).addConsentEnvelope(full);
+            assertTrue(y.contains("<name>Widerrufsrecht</name><version>1.6</version></key><value><consentState>UNKNOWN</consentState>"));
+            assertTrue(y.contains("<name>Skipped</name><version>1.0</version></key><value><consentState>DECLINED</consentState>"));
+            assertThrows(IllegalArgumentException.class, () -> new GicsSoapTarget(f.url(), HTTP, none(), T,
+                    new GicsSoapTarget.Settings("/s", "P", "", "", "CONSENT", "", "e", "MAYBE", "UNKNOWN")));
+        }
+    }
+
     @Test
     @DisplayName("gICS: special characters are escaped, the XML stays well-formed")
     void gicsEscaping() throws Exception {

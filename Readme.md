@@ -171,7 +171,7 @@ or a command line argument (`--econsent.session-ttl-minutes=30`).
 | `econsent.delivery.timeout-seconds` | `30` | HTTP timeout. |
 | `econsent.delivery.auth.*` | `none` | `type` = `none`, `basic`, `bearer`, `oauth2` (client credentials; for Keycloak) with `username`, `password`, `token`, `token-url`, `client-id`, `client-secret`, `scope`. Use `${...}` environment variables for secrets. |
 | `econsent.delivery.fhir.base-url`, `fhir.send-pdf` | empty, `true` | FHIR server base URL; also store the PDF as `DocumentReference`. |
-| `econsent.delivery.gics.*` | see section | `base-url`, `service-path`, `signer-id-type`, `signer-id-strip-prefix`, `signing-place`, `template-type`, `quality-control-type`, `quality-control-inspector`. |
+| `econsent.delivery.gics.*` | see section | `base-url`, `service-path`, `signer-id-type`, `signer-id-strip-prefix`, `signing-place`, `template-type`, `quality-control-type`, `quality-control-inspector`, `text-module-state`, `unanswered-state`. |
 | `econsent.seal.keystore` | empty | PKCS#12 file with the institution's certificate. Empty means: PDFs are **not sealed**. |
 | `econsent.seal.password` | empty | Keystore password. Use `${SEAL_PASSWORD}` and an environment variable. |
 | `econsent.seal.alias` | first key | Which key in the keystore to use. |
@@ -317,7 +317,7 @@ What must be prepared in gICS first:
 1. The **consent template must exist in gICS**: import the same exchange-format file (domain, name, version) that you uploaded here.
    Otherwise gICS refuses the consent ("unknown template").
 2. The identifier type in `signer-id-type` must exist in the gICS domain. The patient reference entered by staff is sent as the id of that type.
-3. The module and policy keys of the template are sent as `moduleStates` with `ACCEPTED` / `DECLINED`; the signatures are sent as images.
+3. gICS wants a state for **every** module of the template, also the text-only ones (intro texts, Geltungsdauer, Widerrufsrecht), otherwise it answers "missing module ...". The engine sends all modules of the uploaded template: answered questions as `ACCEPTED` / `DECLINED`, text-only modules with `gics.text-module-state` (default `ACCEPTED`), a question without answer with `gics.unanswered-state` (default `UNKNOWN`). The signatures are sent as images.
 4. If gICS runs with Keycloak, set `auth.type: oauth2` with `token-url`, `client-id`, `client-secret` (from the environment).
 
 Connection test: reads the WSDL (`[base][service-path]?wsdl`). A SOAP fault from gICS (for example unknown template) is **not** retried automatically,
@@ -448,6 +448,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | Adobe says the signature identity is unknown | Normal for a self-signed test certificate. Use a certificate from a trust service provider. |
 | `NoClassDefFound javax/xml/bind` or `No implementation found for IUtils` in tests | The pom pins the JAXB 2.3 libraries and `dss-utils-apache-commons` for DSS 5.13. Keep those dependencies. |
 | Zustellung: "The server cannot be reached" | Wrong `base-url`, container not running, or port mapping. Use the connection test; the delivery is retried by itself. |
+| Zustellung: gICS refused "missing module ..." | Fixed from this version on: all template modules are sent. If it still appears, the template in gICS has another module list than the uploaded file: import the same file. |
 | Zustellung: gICS refused "unknown template" | Import the template into gICS (same domain, name and version), then "Erneut senden". |
 | Start fails with "Delivery settings are wrong" | A required delivery property is missing for the chosen target (the message names it). |
 | Data gone after restart | By design for now (in-memory stores). |

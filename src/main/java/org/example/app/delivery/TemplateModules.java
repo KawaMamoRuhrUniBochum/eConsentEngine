@@ -1,0 +1,59 @@
+package org.example.app.delivery;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.app.delivery.DeliveryPayload.ModuleRef;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Lists every module of a template in gICS exchange format (also the text-only ones), in the order of the template.
+ * gICS wants a state for each of them when a consent is recorded.
+ */
+public final class TemplateModules {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private TemplateModules() { }
+
+    /** @return the modules of the template with the given key; empty if the JSON cannot be read or has no such template */
+    public static List<ModuleRef> of(String templateJson, String templateKey) {
+        if (templateJson == null || templateKey == null) return List.of();
+        try {
+            JsonNode root = JSON.readTree(templateJson);
+            Map<String, Boolean> hasPolicies = new HashMap<>();
+            for (JsonNode m : root.path("modulesConsentModule")) {
+                String key = key(m);
+                if (key != null) hasPolicies.put(key, m.path("policiesAssignedConsentPolicy").size() > 0);
+            }
+            for (JsonNode t : root.path("templatesConsentTemplate")) {
+                if (!templateKey.equals(key(t))) continue;
+                List<JsonNode> refs = new ArrayList<>();
+                t.path("modulesAssignedConsentModule").forEach(refs::add);
+                refs.sort(Comparator.comparingInt(r -> r.path("orderNumber").asInt(0)));
+                List<ModuleRef> out = new ArrayList<>();
+                for (JsonNode r : refs) {
+                    String k = r.path("moduleKey").asText("");
+                    if (!k.isBlank()) out.add(new ModuleRef(k, hasPolicies.getOrDefault(k, true)));
+                }
+                return List.copyOf(out);
+            }
+        } catch (Exception e) {
+            // not readable: the caller falls back to the answered modules
+        }
+        return List.of();
+    }
+
+    private static String key(JsonNode n) {
+        String d = text(n, "domainName"), name = text(n, "name"), v = text(n, "version");
+        return d == null || name == null || v == null ? null : d + ";" + name + ";" + v;
+    }
+
+    private static String text(JsonNode n, String field) {
+        JsonNode v = n.has(field) ? n.get(field) : n.get(Character.toUpperCase(field.charAt(0)) + field.substring(1));
+        return v == null || v.isNull() ? null : v.asText();
+    }
+}

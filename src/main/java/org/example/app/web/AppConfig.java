@@ -145,7 +145,9 @@ public class AppConfig {
                                     @Value("${econsent.delivery.gics.signing-place:}") String signingPlace,
                                     @Value("${econsent.delivery.gics.template-type:CONSENT}") String templateType,
                                     @Value("${econsent.delivery.gics.quality-control-type:}") String qcType,
-                                    @Value("${econsent.delivery.gics.quality-control-inspector:eConsent}") String qcInspector) {
+                                    @Value("${econsent.delivery.gics.quality-control-inspector:eConsent}") String qcInspector,
+                                    @Value("${econsent.delivery.gics.text-module-state:ACCEPTED}") String textModuleState,
+                                    @Value("${econsent.delivery.gics.unanswered-state:UNKNOWN}") String unansweredState) {
         DeliveryTarget target = null;
         String k = kind == null ? "none" : kind.trim().toLowerCase(java.util.Locale.ROOT);
         if (!k.equals("none")) {
@@ -156,7 +158,8 @@ public class AppConfig {
                 target = switch (k) {
                     case "fhir" -> new FhirServerTarget(fhirUrl, http, auth, timeout, sendPdf);
                     case "gics" -> new GicsSoapTarget(gicsUrl, http, auth, timeout,
-                            new GicsSoapTarget.Settings(servicePath, signerIdType, stripPrefix, signingPlace, templateType, qcType, qcInspector));
+                            new GicsSoapTarget.Settings(servicePath, signerIdType, stripPrefix, signingPlace, templateType, qcType, qcInspector,
+                                    textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT)));
                     default -> throw new IllegalArgumentException("econsent.delivery.target must be none, fhir or gics, got: " + kind);
                 };
             } catch (IllegalArgumentException e) {

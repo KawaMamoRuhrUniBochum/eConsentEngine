@@ -216,6 +216,7 @@ public class DeliveryService {
                 c.getConsentJson(), c.getSignedAt(), answers,
                 ps == null ? null : ps.getImageBase64(), ps == null ? null : ps.getSignerName(),
                 cs.getSignerName(), cs.getFunction(), cs.getSignedAt(), Base64.getEncoder().encodeToString(cs.getImageData()),
-                pdf.getBytes(), pdf.getSha256(), pdf.isSealed());
+                pdf.getBytes(), pdf.getSha256(), pdf.isSealed(),
+                TemplateModules.of(v.getTemplateJson(), v.getTemplateKey()));
     }
 }
