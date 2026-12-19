@@ -27,7 +27,6 @@ export const ROUTE_ROLES = {
   adminValidity: ['ADMIN'],
   adminUsers: ['ADMIN'],
   audit: ['ADMIN', 'AUDITOR'],
-  settings: ALL,
   account: ALL,
 };
 

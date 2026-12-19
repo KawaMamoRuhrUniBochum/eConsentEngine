@@ -72,13 +72,13 @@ export const staffMemory = {
   save: (v) => write('staff', v),
 };
 
-/** Who is working on this device: the default for the countersignature (name and function). */
-export const staffProfile = {
-  load: () => {
-    const v = read('staffProfile') ?? {};
-    return { name: typeof v.name === 'string' ? v.name : '', function: typeof v.function === 'string' ? v.function : '' };
+/** The function a signed-in person chose last time (kept per user name, because a tablet is shared). The name always comes from the account. */
+export const staffFunction = {
+  load: (username, store = backend()) => {
+    const v = read(`staffFunction.${String(username ?? '').toLowerCase()}`, store);
+    return typeof v === 'string' ? v : '';
   },
-  save: (v) => write('staffProfile', { name: v.name ?? '', function: v.function ?? '' }),
+  save: (username, fn, store = backend()) => write(`staffFunction.${String(username ?? '').toLowerCase()}`, String(fn ?? ''), store),
 };
 
 /** Key and signing time of the countersign attempt of one consent: created once, reused by every retry. */

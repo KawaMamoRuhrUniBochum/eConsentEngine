@@ -1,6 +1,8 @@
 package org.example.app.web;
 
 import org.example.app.domain.ConsentSession;
+import org.example.app.auth.AuthSettings;
+import org.example.app.auth.CurrentUser;
 import org.example.app.domain.Countersignature;
 import org.example.app.domain.StoredConsent;
 import org.example.app.domain.WorkflowState;
@@ -66,9 +68,15 @@ public class ConsentController {
     public ResponseEntity<Dtos.CountersignResultDto> countersign(@PathVariable("id") String id,
                                                                  @RequestBody Dtos.CountersignRequest b) {
         ConsentService.CountersignOutcome o = consents.countersign(id, new ConsentService.CountersignCommand(
-                b.idempotencyKey(), b.signerName(), b.function(), b.format(), b.imageBase64(), b.signedAt()));
+                b.idempotencyKey(), signerName(b.signerName()), b.function(), b.format(), b.imageBase64(), b.signedAt()));
         var dto = new Dtos.CountersignResultDto(id, o.consent().getWorkflowState(), o.replay());
         return ResponseEntity.status(o.replay() ? HttpStatus.OK : HttpStatus.CREATED).body(dto);
+    }
+
+    /** With a login the signer is the signed-in person: the name sent by the browser is ignored. Without login (mode off) it is taken as sent. */
+    private static String signerName(String sent) {
+        CurrentUser.Principal p = CurrentUser.get();
+        return p != null && !AuthSettings.OFF.equals(p.mode()) ? p.displayName() : sent;
     }
 
     /** Hash and seal status of the PDF. Creates the PDF on the first call; 409 while a signature is missing. */

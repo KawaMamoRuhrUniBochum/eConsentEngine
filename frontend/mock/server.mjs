@@ -522,6 +522,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
             return problem(res, 409, 'Conflict', `Consent was already countersigned: ${c.id}`);
           }
           if (c.status !== 'READY') return problem(res, 409, 'Conflict', `Only a consent that was built and validated can be countersigned (status ${c.status})`);
+          if (auth !== 'off' && actor) body.signerName = actor.displayName; // like the server: the signer is the signed-in person
           const p = [];
           if (!body.signerName?.trim()) p.push({ code: 'SIGNER_NAME_MISSING', message: 'The name is empty' });
           if (!body.function?.trim()) p.push({ code: 'SIGNER_FUNCTION_MISSING', message: 'The function is empty' });
@@ -579,6 +580,14 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       const sess = { id, formVersionId: 'fv-1', patientRef, patientName, institutionName: 'Test', createdAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), consent: null, dropped: false, cancelled: false };
       sess.consent = makeConsent(sess, { idempotencyKey: id, signedAt: iso(), signature: {} });
       sess.consent.counter = { key: id, signerName: 'Dr. A', function: 'Arzt', format: 'image/png', imageBase64: 'AA==', signedAt: iso() };
+      sessions.set(id, sess);
+      return sess.consent.id;
+    },
+    /** Test helper: a consent the patient signed that still waits for the countersignature. */
+    seedAwaiting: (patientRef, patientName = '') => {
+      const id = randomUUID();
+      const sess = { id, formVersionId: 'fv-1', patientRef, patientName, institutionName: 'Test', createdAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), consent: null, dropped: false, cancelled: false };
+      sess.consent = makeConsent(sess, { idempotencyKey: id, signedAt: iso(), signature: {} });
       sessions.set(id, sess);
       return sess.consent.id;
     },

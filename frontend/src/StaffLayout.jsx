@@ -9,7 +9,6 @@ const LINKS = [
   { href: '#/verify', name: 'verify', label: 'PDF prüfen' },
   { href: '#/audit', name: 'audit', label: 'Protokoll' },
   { href: '#/admin', name: 'admin', label: 'Administration' },
-  { href: '#/settings', name: 'settings', label: 'Einstellungen' },
 ];
 
 /** Menu on top of every staff page, with the number of consents that wait for the countersignature. */

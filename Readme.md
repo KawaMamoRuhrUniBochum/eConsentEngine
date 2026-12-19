@@ -109,7 +109,7 @@ No backend at hand? `npm run mock` starts a stand-in API on port 8080 for trying
 
 ### 3. First consent in ten steps
 
-1. Open `http://localhost:5173` and go to **Einstellungen**: enter your name and function, **Speichern**.
+1. Open `http://localhost:5173` and sign in.
 2. **Neue Einwilligung**: choose the form version, enter a patient reference (e.g. `Patient/123456`),
    the patient's name, an organisation reference (e.g. `Organization/hospital-1`) and the institution name.
 3. **Sitzung starten**, then **Auf diesem Tablet öffnen** (or copy the link for another tablet).
@@ -133,7 +133,6 @@ No backend at hand? `npm run mock` starts a stand-in API on port 8080 for trying
 | **Administration** | Upload templates and profiles, enter the validity period of every policy, activate, retire or copy form versions, maintain the policy validity catalog (see [Administration](#administration-form-versions-and-policy-validity)). |
 | **Protokoll** | The audit log (roles Admin and Auditor). |
 | **PDF prüfen** | Upload a PDF and see whether these exact bytes were created by this system. |
-| **Einstellungen** | Name and function of the person working on this device (prefilled in the countersignature). Stored only in this browser. |
 
 The menu shows only what the signed-in role may use (see [Login, roles and audit log](#login-roles-and-audit-log)). The patient page (`#/s/<sessionId>`) has no menu and no login.
 
@@ -251,7 +250,7 @@ and create the real accounts; give `admin` a strong password or disable it once 
 | :--- | :--- |
 | **Admin** | Forms, validity catalog, activation, delivery, **users**, audit log, Swagger UI. Cannot start sessions or countersign unless it also has those roles. |
 | **Staff** (Station) | Start and cancel sessions, see consents and PDFs, check PDFs. |
-| **Doctor** (informing person) | See consents and PDFs, **countersign** (the display name of the account is prefilled), see the session list. |
+| **Doctor** (informing person) | See consents and PDFs, **countersign** (the signer name is always the display name of the signed-in account; the server ignores any other name. Only the function is chosen, and remembered per user in the browser), see the session list. |
 | **Auditor** | **Read only**: consents, PDFs, PDF check, audit log. Cannot start, cancel, countersign or change anything. |
 
 **Patient tablet.** `GET /sessions/{id}/form` and `POST /sessions/{id}/submission` need no login: the session id (a random UUID that staff hand
@@ -522,7 +521,7 @@ MII_eConsent_Engine
 ├── docs/                         requests.http (IntelliJ HTTP client), pdf-and-seal.md
 ├── frontend/                     React tablet and staff app (Vite), mock API in frontend/mock
 │   └── src/                      PatientFlow, StaffStart, ConsentList, ConsentDetail, Countersign,
-│                                 SessionList, VerifyPdf, Settings, AuthGate (login), AdminUsers, AdminAudit, api.js, auth.js, storage.js, staff.js ...
+│                                 SessionList, VerifyPdf, AuthGate (login), AdminUsers, AdminAudit, api.js, auth.js, storage.js, staff.js ...
 └── src/main
     ├── java/org/example
     │   ├── consent/              engine: loader, populator (FHIR Consent), form, submission mapper

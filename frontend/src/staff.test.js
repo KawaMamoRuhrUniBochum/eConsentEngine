@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCountersign, countersignReady, describeStaffError, formatDateTime, functionChoice, hashShort, routeOf, workflowInfo,
 } from './staff.js';
-import { createCountersignMemory, staffProfile } from './storage.js';
+import { createCountersignMemory, staffFunction } from './storage.js';
 
 const memStore = () => {
   const m = new Map();
@@ -20,7 +20,6 @@ describe('routeOf', () => {
     expect(routeOf('#/consents/c%201')).toEqual({ name: 'consent', id: 'c 1' });
     expect(routeOf('#/consents/c1/countersign')).toEqual({ name: 'countersign', id: 'c1' });
     expect(routeOf('#/sessions')).toEqual({ name: 'sessions' });
-    expect(routeOf('#/settings')).toEqual({ name: 'settings' });
     expect(routeOf('#/verify')).toEqual({ name: 'verify' });
   });
   it('an unknown hash falls back to the start page', () => {
@@ -87,9 +86,12 @@ describe('storage for staff', () => {
     const b = createCountersignMemory('c2', store, () => new Date(), key).attempt();
     expect(a.idempotencyKey).not.toBe(b.idempotencyKey);
   });
-  it('staff profile has safe defaults', () => {
-    const p = staffProfile.load();
-    expect(typeof p.name).toBe('string');
-    expect(typeof p.function).toBe('string');
+  it('the remembered function is kept per user and has a safe default', () => {
+    const m = new Map();
+    const store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+    expect(staffFunction.load('nobody-yet', store)).toBe('');
+    staffFunction.save('Dora', 'Ärztin', store);
+    expect(staffFunction.load('dora', store)).toBe('Ärztin');
+    expect(staffFunction.load('sven', store)).toBe('');
   });
 });

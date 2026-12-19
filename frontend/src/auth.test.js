@@ -22,8 +22,8 @@ describe('who may see which page', () => {
     }
   });
 
-  it('settings and account are for everybody, unknown pages for nobody', () => {
-    expect(canView('settings', ['AUDITOR'])).toBe(true);
+  it('account is for everybody, unknown pages (also the removed settings page) for nobody', () => {
+    expect(canView('settings', ['ADMIN'])).toBe(false);
     expect(canView('account', [])).toBe(true);
     expect(canView('nonsense', ['ADMIN'])).toBe(false);
   });
@@ -33,7 +33,7 @@ describe('who may see which page', () => {
   });
 
   it('every route the router knows has a rule', () => {
-    const hashes = ['#/', '#/consents', '#/consents/1', '#/consents/1/countersign', '#/sessions', '#/verify', '#/settings', '#/admin',
+    const hashes = ['#/', '#/consents', '#/consents/1', '#/consents/1/countersign', '#/sessions', '#/verify', '#/admin',
       '#/admin/versions/1', '#/admin/validity', '#/admin/delivery', '#/admin/users', '#/audit', '#/account'];
     for (const h of hashes) expect(Object.keys(ROUTE_ROLES)).toContain(routeOf(h).name);
   });

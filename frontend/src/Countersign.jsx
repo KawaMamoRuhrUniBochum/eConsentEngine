@@ -6,18 +6,22 @@ import {
   FUNCTIONS, MAX_FUNCTION, MAX_NAME, OTHER, buildCountersign, countersignReady, describeStaffError, formatDateTime,
   functionChoice,
 } from './staff.js';
-import { createCountersignMemory, staffProfile } from './storage.js';
+import { createCountersignMemory, staffFunction } from './storage.js';
 import { useLoad } from './useLoad.js';
 
 /** The person who explained the consent signs: name, function, signature. Retries reuse key and time. */
 export default function Countersign({ api, id }) {
   const memory = useMemo(() => createCountersignMemory(id), [id]);
-  const profile = useMemo(() => staffProfile.load(), []);
   const auth = useAuth();
+  // With a login the name is the name of the signed-in account and cannot be changed (the server enforces it too).
+  const nameFromAccount = Boolean(auth?.user && auth.user.mode !== 'off');
+  const username = auth?.user?.username ?? '';
+  const lastFunction = useMemo(() => staffFunction.load(username), [username]);
   const { data: doc, error, loading, reload } = useLoad(() => api.getDocument(id), [id]);
-  const [name, setName] = useState(profile.name || auth?.user?.displayName || '');
-  const [choice, setChoice] = useState(functionChoice(profile.function));
-  const [other, setOther] = useState(functionChoice(profile.function) === OTHER ? profile.function : '');
+  const [typedName, setName] = useState('');
+  const name = nameFromAccount ? auth.user.displayName : typedName;
+  const [choice, setChoice] = useState(functionChoice(lastFunction));
+  const [other, setOther] = useState(functionChoice(lastFunction) === OTHER ? lastFunction : '');
   const [signed, setSigned] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
@@ -64,7 +68,7 @@ export default function Countersign({ api, id }) {
     setBusy(true);
     setFailure(null);
     try {
-      staffProfile.save({ name: name.trim(), function: fn.trim() });
+      staffFunction.save(username, fn.trim());
       const a = memory.attempt();
       const r = await api.countersign(id, buildCountersign({
         name, fn, signatureBase64: padRef.current.toPngBase64(), signedAt: a.signedAt, idempotencyKey: a.idempotencyKey,
@@ -90,8 +94,8 @@ export default function Countersign({ api, id }) {
       <div className="panel">
         <p>Mit meiner Unterschrift bestätige ich, dass ich die Patientin / den Patienten über den Inhalt der Einwilligung aufgeklärt habe.</p>
         <label className="field">
-          <span>Name der aufklärenden Person</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" maxLength={MAX_NAME} data-testid="cs-name" />
+          <span>Name der aufklärenden Person{nameFromAccount ? ' (aus Ihrem Konto)' : ''}</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" maxLength={MAX_NAME} readOnly={nameFromAccount} data-testid="cs-name" />
         </label>
         <label className="field">
           <span>Funktion</span>

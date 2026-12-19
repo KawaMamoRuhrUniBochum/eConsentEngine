@@ -13,7 +13,6 @@ import ConsentList from './ConsentList.jsx';
 import Countersign from './Countersign.jsx';
 import PatientFlow from './PatientFlow.jsx';
 import SessionList from './SessionList.jsx';
-import Settings from './Settings.jsx';
 import StaffLayout from './StaffLayout.jsx';
 import StaffStart from './StaffStart.jsx';
 import VerifyPdf from './VerifyPdf.jsx';
@@ -48,7 +47,6 @@ function Page({ route }) {
     case 'adminUsers': return <AdminUsers api={api} />;
     case 'audit': return <AdminAudit api={api} />;
     case 'account': return <Account api={api} />;
-    case 'settings': return <Settings apiBase={API_BASE} />;
     default: return <StaffStart api={api} apiBase={API_BASE} />;
   }
 }
