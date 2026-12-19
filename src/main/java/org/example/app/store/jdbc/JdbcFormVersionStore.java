@@ -1,12 +1,15 @@
 package org.example.app.store.jdbc;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.example.app.domain.FormVersion;
 import org.example.app.domain.FormVersionStatus;
 import org.example.app.domain.PolicyValidity;
 import org.example.app.store.FormVersionStore;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,9 +27,7 @@ public class JdbcFormVersionStore implements FormVersionStore {
 
     @Override
     public void save(FormVersion v) {
-        String validity;
-        try { validity = JSON.writeValueAsString(v.getValidity()); }
-        catch (Exception e) { throw new Db.StorageException("Validity cannot be written: " + e.getMessage(), e); }
+        String validity = validityJson(v.getValidity());
         db.update(SQL_UPSERT, ps -> {
             ps.setString(1, v.getId());
             ps.setString(2, v.getTemplateKey());
@@ -49,10 +50,42 @@ public class JdbcFormVersionStore implements FormVersionStore {
     @Override
     public void delete(String id) { db.update(SQL_DELETE, ps -> ps.setString(1, id)); }
 
+    /** Written field by field, not by bean introspection (PolicyValidity has helper methods such as isComplete() that are not data). */
+    static String validityJson(List<PolicyValidity> list) {
+        ArrayNode a = JSON.createArrayNode();
+        for (PolicyValidity p : list) {
+            ObjectNode o = a.addObject();
+            o.put("code", p.code());
+            o.put("display", p.display());
+            if (p.durationYears() == null) o.putNull("durationYears"); else o.put("durationYears", p.durationYears());
+            if (p.inclusiveEndDay() == null) o.putNull("inclusiveEndDay"); else o.put("inclusiveEndDay", p.inclusiveEndDay());
+            ArrayNode modules = o.putArray("modules");
+            p.modules().forEach(modules::add);
+            o.put("source", p.source());
+        }
+        return a.toString();
+    }
+
+    /** Reads only the known fields; anything else in the JSON is ignored. */
+    static List<PolicyValidity> validityOf(String json) throws java.io.IOException {
+        List<PolicyValidity> out = new ArrayList<>();
+        for (JsonNode o : JSON.readTree(json)) {
+            List<String> modules = new ArrayList<>();
+            o.path("modules").forEach(m -> modules.add(m.asText()));
+            out.add(new PolicyValidity(text(o, "code"), text(o, "display"),
+                    o.hasNonNull("durationYears") ? o.get("durationYears").asInt() : null,
+                    o.hasNonNull("inclusiveEndDay") ? o.get("inclusiveEndDay").asBoolean() : null,
+                    modules, text(o, "source")));
+        }
+        return out;
+    }
+
+    private static String text(JsonNode o, String field) { return o.hasNonNull(field) ? o.get(field).asText() : null; }
+
     private FormVersion map(java.sql.ResultSet rs) throws java.sql.SQLException {
         List<PolicyValidity> validity;
-        try { validity = JSON.readValue(rs.getString("validity"), new TypeReference<List<PolicyValidity>>() { }); }
-        catch (Exception e) { throw new Db.StorageException("Validity of form version " + rs.getString("id") + " cannot be read: " + e.getMessage(), e); }
+        try { validity = validityOf(rs.getString("validity")); }
+        catch (java.io.IOException e) { throw new Db.StorageException("Validity of form version " + rs.getString("id") + " cannot be read: " + e.getMessage(), e); }
         return FormVersion.restore(rs.getString("id"), rs.getString("template_key"), rs.getString("template_json"),
                 rs.getString("profile_json"), FormVersionStatus.valueOf(rs.getString("status")), Db.instant(rs, "created_at"),
                 Db.instant(rs, "activated_at"), rs.getString("created_from"), validity);
