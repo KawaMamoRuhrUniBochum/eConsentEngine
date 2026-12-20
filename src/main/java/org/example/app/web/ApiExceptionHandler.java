@@ -1,6 +1,7 @@
 package org.example.app.web;
 
 import org.example.app.auth.AuthException;
+import org.example.app.patient.PatientLookupException;
 import org.example.app.service.ConflictException;
 import org.example.app.service.FormCheckFailedException;
 import org.example.app.service.NotFoundException;
@@ -34,6 +35,14 @@ public class ApiExceptionHandler {
         };
         ProblemDetail p = problem(st, e.getMessage());
         p.setProperty("code", e.getKind().name());
+        return p;
+    }
+
+    /** The hospital system is down or refuses: staff can still type the patient reference by hand. */
+    @ExceptionHandler(PatientLookupException.class)
+    ProblemDetail patientLookup(PatientLookupException e) {
+        ProblemDetail p = problem(HttpStatus.BAD_GATEWAY, e.getMessage());
+        p.setProperty("code", "PATIENT_LOOKUP_FAILED");
         return p;
     }
 

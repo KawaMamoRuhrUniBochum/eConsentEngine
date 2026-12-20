@@ -23,7 +23,7 @@ const FORM = JSON.parse(readFileSync(join(here, 'form-1.7.b.json'), 'utf8'));
 // Default is auth 'off' (everybody is an administrator), so the older tests need no login.
 // Test users (password in every case 'correct horse battery'): admin (ADMIN), staff (STAFF), doctor (DOCTOR),
 // auditor (AUDITOR), multi (STAFF+DOCTOR), newbie (STAFF, must change the password at the first login).
-export function createMock({ origin = 'http://localhost:5173', delivery = 'none', auth = 'off', oidc = { authority: 'http://localhost:8180/realms/econsent', clientId: 'econsent-app', scope: 'openid profile' } } = {}) {
+export function createMock({ origin = 'http://localhost:5173', delivery = 'none', auth = 'off', patients = false, oidc = { authority: 'http://localhost:8180/realms/econsent', clientId: 'econsent-app', scope: 'openid profile' } } = {}) {
   const PW = 'correct horse battery';
   const mkUser = (username, displayName, roles, extra = {}) => ({ id: `u-${username}`, username, displayName, password: PW, roles, enabled: true, mustChangePassword: false, failedLogins: 0, lockedUntil: null, createdAt: new Date().toISOString(), lastLoginAt: null, ...extra });
   const users = new Map([
@@ -41,6 +41,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     ['POST', /^\/auth\/login$/, null], ['POST', /^\/auth\/logout$/, '*'], ['GET', /^\/auth\/me$/, '*'], ['POST', /^\/auth\/password$/, '*'],
     ['GET', /^\/sessions\/[^/]+\/form$/, null], ['POST', /^\/sessions\/[^/]+\/submission$/, null],
     ['POST', /^\/sessions$/, ['STAFF']], ['GET', /^\/sessions$/, ['STAFF', 'DOCTOR']], ['POST', /^\/sessions\/[^/]+\/cancel$/, ['STAFF']],
+    ['GET', /^\/patients\/config$/, ['STAFF']], ['POST', /^\/patients\/search$/, ['STAFF']],
     ['GET', /^\/form-versions$/, ['STAFF', 'DOCTOR', 'ADMIN']],
     ['GET', /^\/consents(\/[^/]+(\/(document|fhir|pdf|pdf\/info))?)?$/, ['STAFF', 'DOCTOR', 'AUDITOR']],
     ['POST', /^\/consents\/[^/]+\/countersignature$/, ['DOCTOR']], ['POST', /^\/documents\/verify$/, ['STAFF', 'DOCTOR', 'AUDITOR']],
@@ -55,6 +56,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
   const userDto = (u) => ({ id: u.id, username: u.username, displayName: u.displayName, roles: u.roles, enabled: u.enabled, mustChangePassword: u.mustChangePassword, locked: Boolean(u.lockedUntil && u.lockedUntil > Date.now()), failedLogins: u.failedLogins, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt });
   const meDto = (u, csrf) => ({ username: u.username, displayName: u.displayName, roles: u.roles, csrfToken: csrf, mustChangePassword: u.mustChangePassword, mode: 'local' });
 
+  const searches = []; // bodies of the patient searches, for the tests
   const deliveryState = { target: delivery, down: false, records: new Map() };
   const versions = [{ id: 'fv-1', templateKey: FORM.templateKey, status: 'ACTIVE', createdAt: new Date().toISOString() }];
   // ---- admin state: every version also has policies/validity; the tablet list only shows ACTIVE ones ----
@@ -447,6 +449,23 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
         }
       }
 
+      // ---- patient lookup: a stand-in for the HL7/Mirth lookup of the Java server (createMock({ patients: true })) ----
+      if (path === '/patients/config' && req.method === 'GET') return send(res, 200, { enabled: patients, source: patients ? 'HL7 v2 (MLLP) mirth.example:6661' : '' });
+      if (path === '/patients/search' && req.method === 'POST') {
+        if (!patients) return problem(res, 502, 'Bad Gateway', 'The patient lookup is not configured (econsent.patients.lookup)');
+        const PATIENTS = [
+          { patientId: '4711', caseNumber: 'V0001', familyName: 'Müller', givenName: 'Anna', birthDate: '1980-02-29', sex: 'F' },
+          { patientId: '4712', caseNumber: 'V0002', familyName: 'Müller', givenName: 'Berta', birthDate: '1980-02-29', sex: 'F' },
+          { patientId: '5001', caseNumber: 'V0003', familyName: 'Schmidt', givenName: 'Sven', birthDate: '1975-06-01', sex: 'M' },
+        ];
+        if (body.caseNumber === 'DOWN' || body.familyName === 'Down') return problem(res, 502, 'Bad Gateway', 'The hospital system cannot be reached (mirth.example:6661)');
+        if (!body.caseNumber && !(body.familyName && body.birthDate)) return problem(res, 400, 'Bad Request', 'Enter the case number, or the family name together with the birth date');
+        searches.push(body);
+        const hits = PATIENTS.filter((p) => body.caseNumber ? p.caseNumber === body.caseNumber
+          : p.familyName.toLowerCase() === body.familyName.toLowerCase() && p.birthDate === body.birthDate && (!body.givenName || p.givenName.toLowerCase() === body.givenName.toLowerCase()))
+          .map((p) => ({ ...p, patientRef: 'Patient/' + p.patientId }));
+        return send(res, 200, { patients: hits, truncated: false });
+      }
       if (req.method === 'GET' && path === '/form-versions') return send(res, 200, versions.filter((v) => v.status === 'ACTIVE'));
 
       if (req.method === 'POST' && path === '/sessions') {
@@ -593,6 +612,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     audit,
     users,
     /** Test helper: a complete (countersigned) consent for the given patient. */
+    searches,
     seedComplete: (patientRef, patientName = '') => {
       const id = randomUUID();
       const sess = { id, formVersionId: 'fv-1', patientRef, patientName, institutionName: 'Test', createdAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), consent: null, dropped: false, cancelled: false };

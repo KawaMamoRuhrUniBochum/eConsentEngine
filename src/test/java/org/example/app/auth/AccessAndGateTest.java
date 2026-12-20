@@ -75,6 +75,8 @@ class AccessAndGateTest {
                 {"GET", "/swagger-ui/index.html", "y", "n", "n", "n"},
                 {"GET", "/v3/api-docs", "y", "n", "n", "n"},
                 {"GET", "/form-versions", "y", "y", "y", "n"},
+                {"POST", "/patients/search", "n", "y", "n", "n"},
+                {"GET", "/patients/config", "n", "y", "n", "n"},
         };
         Role[] order = {Role.ADMIN, Role.STAFF, Role.DOCTOR, Role.AUDITOR};
         for (String[] c : cases) {

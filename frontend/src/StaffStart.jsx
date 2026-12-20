@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createSessionMemory, staffMemory } from './storage.js';
+import PatientSearch from './PatientSearch.jsx';
+import { fullName } from './patients.js';
 
 /** Staff side: pick a form version, enter the patient reference, start a session, hand over the tablet. */
 export default function StaffStart({ api, apiBase }) {
@@ -17,6 +19,7 @@ export default function StaffStart({ api, apiBase }) {
   const [error, setError] = useState(null);
   const [started, setStarted] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [lookup, setLookup] = useState({ enabled: false, source: '' });
 
   useEffect(() => {
     let alive = true;
@@ -27,6 +30,12 @@ export default function StaffStart({ api, apiBase }) {
         setF((cur) => (v.some((x) => x.id === cur.formVersionId) || v.length === 0 ? cur : { ...cur, formVersionId: v[0].id }));
       })
       .catch((e) => alive && setLoadError(e));
+    return () => { alive = false; };
+  }, [api]);
+
+  useEffect(() => {
+    let alive = true;
+    api.patientConfig?.().then((c) => alive && setLookup({ enabled: Boolean(c?.enabled), source: c?.source ?? '' })).catch(() => {});
     return () => { alive = false; };
   }, [api]);
 
@@ -79,6 +88,10 @@ export default function StaffStart({ api, apiBase }) {
 
       {versions && versions.length === 0 && (
         <div className="panel error" role="alert"><p>Es gibt noch keine aktive Formularversion. Laden Sie zuerst Template und Profil hoch (POST /form-versions).</p></div>
+      )}
+
+      {lookup.enabled && (
+        <PatientSearch api={api} source={lookup.source} onPick={(p) => setF((cur) => ({ ...cur, patientRef: p.patientRef, patientName: fullName(p) }))} />
       )}
 
       <form onSubmit={start} className="panel form-grid">

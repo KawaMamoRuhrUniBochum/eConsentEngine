@@ -42,6 +42,9 @@ public final class AccessRules {
         roles("GET", "/form-versions", "form.list", "form", STAFF, DOCTOR, ADMIN);
         roles("POST", "/form-versions", "form.upload.legacy", "form", ADMIN);
         roles("POST", "/form-versions/{id}/retire", "form.retire.legacy", "form", ADMIN);
+        // --- patient lookup in the hospital system (names and birth dates travel in the body, never in the address)
+        roles("GET", "/patients/config", "patient.config", "patient", STAFF);
+        roles("POST", "/patients/search", "patient.search", "patient", STAFF);
         // --- consents and PDFs
         roles("GET", "/consents", "consent.list", "consent", STAFF, DOCTOR, AUDITOR);
         roles("GET", "/consents/{id}", "consent.view", "consent", STAFF, DOCTOR, AUDITOR);

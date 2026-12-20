@@ -127,6 +127,10 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
     },
     // ---- consents, forms, sessions ----
     listFormVersions: async () => (await request('GET', '/form-versions')).data ?? [],
+    /** {enabled, source}. A server without the lookup (or an older one) simply means: no search panel. */
+    patientConfig: async () => { try { return (await request('GET', '/patients/config')).data ?? { enabled: false }; } catch (e) { if (e?.kind === 'unauthenticated') throw e; return { enabled: false }; } },
+    /** body: {caseNumber} or {familyName, givenName?, birthDate 'YYYY-MM-DD'}. Resolves {patients:[{patientId, patientRef, caseNumber, familyName, givenName, birthDate, sex}], truncated}. */
+    searchPatients: async (body) => (await request('POST', '/patients/search', body)).data,
     startSession: async (body) => (await request('POST', '/sessions', body)).data,
     getForm: async (sessionId) => (await request('GET', `/sessions/${encodeURIComponent(sessionId)}/form`)).data,
     listConsents: async ({ state, q, limit } = {}) => {

@@ -19,7 +19,7 @@ as proof of what was signed.
 3. [Quick start](#quick-start)
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
-   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect))
+   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect); [patient lookup](#patient-lookup-in-the-hospital-system-hl7-v2-via-mirth-connect--nexus-is))
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
@@ -335,6 +335,45 @@ so keep the app free of third-party scripts.
 **Status of the tests.** The token checks and role mapping are unit tested with generated RSA keys, the app flow was driven in Chromium against a *fake* Keycloak, and the realm file was only checked as JSON.
 It has not been run against a real Keycloak yet: if the import or the first login fails, see the table below.
 
+## Patient lookup in the hospital system (HL7 v2 via Mirth Connect / Nexus IS)
+
+Staff can search the patient in the hospital information system (KIS: Orbis, Nexus, iMedOne ...) instead of typing the patient reference. **Read only**: the application asks, it never writes to the KIS.
+The KIS is not contacted directly; an integration engine (Mirth Connect, Nexus IS ...) listens on an MLLP port and answers the query. What the engine has to do is described in [docs/patient-lookup-interface.md](docs/patient-lookup-interface.md).
+
+Off by default. Switch it on:
+
+```yaml
+econsent:
+  patients:
+    lookup: hl7v2-mllp
+    hl7:
+      host: mirth.klinikum.example
+      port: 6661
+```
+
+| Property (`econsent.patients.*`) | Default | Meaning |
+| :--- | :--- | :--- |
+| `lookup` | `none` | `none` = no search panel, staff type the reference. `hl7v2-mllp` = search through the integration engine. |
+| `hl7.host`, `hl7.port` | (required) | Address of the MLLP listener. |
+| `hl7.tls` | `false` | TLS to the listener (certificate checked with the Java trust store). Use it unless the engine runs on the same machine or a closed network segment. |
+| `hl7.timeout-seconds` | `10` | Connect and answer timeout. |
+| `hl7.charset` | `UTF-8` | Character set of the messages. Many German systems still use `ISO-8859-15` (the engine and this setting must agree, otherwise umlauts break). |
+| `hl7.sending-application` / `-facility` | `ECONSENT` / empty | MSH-3 / MSH-4. |
+| `hl7.receiving-application` / `-facility` | `MIRTH` / empty | MSH-5 / MSH-6. |
+| `hl7.case-number-field` | `@PV1.19` | Where the case number (Fallnummer) goes in the query (`@PV1.19` visit number, or `@PID.18` account number). |
+| `hl7.identifier-type` | empty | PID-3 identifier type that is the patient id (e.g. `PI`). Empty = the first identifier. Patients without it are not shown. |
+| `max-results` | `20` | More hits are cut off; staff are told to search more precisely. |
+| `ref-prefix` | `Patient/` | Put in front of the patient id to make the patient reference (the same form staff typed before; the gICS delivery removes its `signer-id-strip-prefix`). |
+
+**Using it.** On **Neue Einwilligung** a search panel appears: enter the case number, or family name and birth date (given name is optional), press *Suchen*, press *Übernehmen* at the right row.
+Patient reference and name of the session are filled in; they can still be changed by hand. Only the role **Staff** may search. If the engine is down the panel says so and manual entry still works.
+
+**Privacy.** The search is a `POST`, so names and birth dates are not part of any address or proxy log. The audit log records *that* a search was made (`patient.search`, user, time), not what was searched for or found.
+Hits are shown on the screen and are not stored; only what staff pick ends up in the session (reference and name), as before. Ask your data protection officer whether this lookup is covered by your processing agreement, and restrict the MLLP port to this server.
+
+**Status of the tests.** The query message, the answer parser, the MLLP framing (including timeouts, closed connections and character sets) and the search screen were tested against a *fake* engine and a fake HL7 answer written for this project.
+It has not been tried against a real Mirth, Nexus IS or KIS: every site answers a little differently (field positions, identifier types, character set), and the settings above exist for that reason. Try it first with a test patient and send the engine's raw answer if something does not show.
+
 ## Electronic seal and PDF
 
 Without a certificate the system creates the PDF and its hash but **does not seal it**; the detail page says
@@ -627,6 +666,10 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | Browser console: CORS error on the token call | Add the app address as *Web origin* of the client `econsent-app` in Keycloak. |
 | Start fails: `econsent.auth.oidc.issuer-uri is required` | Mode `oidc` without the setting; use the profile `oidc` or set it. |
 | Keycloak container does not start: `KEYCLOAK_ADMIN_PASSWORD` | Set the environment variable before `docker compose -f docker-compose.keycloak.yml up`. |
+| Patient search says "cannot be reached" | Wrong `hl7.host`/`port`, the channel in Mirth is not started, or a firewall. Check from the server: `Test-NetConnection host -Port 6661`. |
+| Patient search says "did not answer in time" | The channel needs longer than `hl7.timeout-seconds`, or it does not send an answer back (response must be sent by the channel, not only an ACK). |
+| Patient search finds nobody, but the patient exists | The channel returns other field positions. Look at the raw message in the Mirth dashboard; adjust `hl7.case-number-field` and `hl7.identifier-type`, or the channel transformer (see docs/patient-lookup-interface.md). |
+| Umlauts in names are wrong | `hl7.charset` and the character set of the channel differ (`UTF-8` vs `ISO-8859-15`). |
 | Data gone after restart | `econsent.storage` is `memory` (default). Use `postgres`, see [Storage](#storage-memory-or-postgresql). |
 | Start fails: "The database cannot be reached" | PostgreSQL is not running, or `econsent.db.url`, user or `ECONSENT_DB_PASSWORD` is wrong. Start it with `docker compose up -d` and check `docker compose ps`. |
 | Start fails: "The database migration failed" | The schema was changed by hand or a migration file was edited. Migrations are never edited after they ran; restore a backup or use a new empty database. |
@@ -642,7 +685,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 * With `econsent.storage=memory` the delivery queue and the consents are lost on restart. With `postgres` they survive: the queue continues where it stopped, and complete consents without a record are queued at the start.
 * The gICS delivery uses SOAP and was tested against a gICS in Docker. gICS refuses a second identical consent ("already exists"); that answer counts as delivered.
 * Delivery secrets belong in environment variables.
-* Patient resolution and a gICS pre-check (is there already a consent?) are not built; the patient reference is entered by staff.
+* The patient lookup speaks HL7 v2 (QBP^Q22 over MLLP) only and was not tried against a real engine; FHIR `Patient` search, IHE PIX and a direct KIS connection are not built. A gICS pre-check (is there already a consent?) is not built either.
 * Revocation (Widerruf), legal representatives, interpreters and minors are not modelled.
 * Two site-specific placeholders of the MII text (biobank details) are still blank.
 * The legal level of the signature is a *simple* electronic signature on a tablet plus an institutional seal. Whether this is
