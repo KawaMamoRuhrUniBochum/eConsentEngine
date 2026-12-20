@@ -24,7 +24,14 @@ public final class Dtos {
 
     /** What the tablet renders. The blocks come in display order. */
     public record SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml,
-                          List<FormBlock> blocks) { }
+                          List<FormBlock> blocks, RevocationDto revocation) {
+        public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks) {
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, null);
+        }
+    }
+
+    /** Present when the session is a Widerruf: what can be withdrawn (the questions answered yes). */
+    public record RevocationDto(String originalConsentId, Instant originalSignedAt, List<String> acceptedModuleKeys) { }
 
     public record SubmissionResultDto(String consentId, ConsentStatus status, boolean replay) { }
 
@@ -34,14 +41,20 @@ public final class Dtos {
     public record ConsentSummaryDto(String id, String sessionId, String patientRef, String patientName,
                                     String institutionName, String templateKey, ConsentStatus status,
                                     WorkflowState workflowState, Instant signedAt, Instant countersignedAt,
-                                    String countersignerName) { }
+                                    String countersignerName, String revokesConsentId, String revocationSessionId,
+                                    String revocationConsentId) { }
 
     public record SignatureDto(String signerName, String function, String format, String imageBase64, Instant signedAt) { }
 
     /** Everything needed to show and print the signed consent. */
     public record ConsentDocumentDto(ConsentSummaryDto consent, List<String> messages, String textHash,
                                      String narrativeHtml, SignatureDto patientSignature,
-                                     SignatureDto countersignature) { }
+                                     SignatureDto countersignature, String revocationHtml) {
+        public ConsentDocumentDto(ConsentSummaryDto consent, List<String> messages, String textHash, String narrativeHtml,
+                                  SignatureDto patientSignature, SignatureDto countersignature) {
+            this(consent, messages, textHash, narrativeHtml, patientSignature, countersignature, null);
+        }
+    }
 
     public record CountersignRequest(String idempotencyKey, String signerName, String function, String format,
                                      String imageBase64, Instant signedAt) { }
@@ -49,7 +62,8 @@ public final class Dtos {
     public record CountersignResultDto(String consentId, WorkflowState workflowState, boolean replay) { }
 
     public record SessionSummaryDto(String sessionId, String patientRef, String patientName, String templateKey,
-                                    Instant createdAt, Instant expiresAt, String state, String consentId) { }
+                                    Instant createdAt, Instant expiresAt, String state, String consentId,
+                                    String revokesConsentId) { }
 
     public record PdfInfoDto(String consentId, String sha256, boolean sealed, String sealDescription, Instant createdAt, int size) { }
 

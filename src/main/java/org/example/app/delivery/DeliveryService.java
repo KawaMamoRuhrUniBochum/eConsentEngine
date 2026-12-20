@@ -101,6 +101,7 @@ public class DeliveryService {
                 if (!r.getTarget().equals(target.name()) || r.getStatus() != DeliveryStatus.PENDING) continue;
                 Instant next = r.getNextAttemptAt();
                 if (next != null && next.isAfter(now)) continue;
+                if (waitsForWithdrawnConsent(r)) continue;
                 attempt(r);
                 attempts++;
             }
@@ -118,6 +119,15 @@ public class DeliveryService {
                 store.putIfAbsent(new DeliveryRecord(c.getId(), target.name(), clock.instant()));
             }
         }
+    }
+
+    /** A Widerruf is sent only after the consent it withdraws was sent (otherwise the target would see the old consent last). */
+    private boolean waitsForWithdrawnConsent(DeliveryRecord r) {
+        StoredConsent c = consents.find(r.getConsentId()).orElse(null);
+        ConsentSession s = c == null ? null : sessions.find(c.getSessionId()).orElse(null);
+        if (s == null || !s.isRevocation()) return false;
+        DeliveryRecord before = store.find(s.getRevokesConsentId(), target.name()).orElse(null);
+        return before != null && before.getStatus() != DeliveryStatus.SENT;
     }
 
     private void attempt(DeliveryRecord r) {
@@ -216,11 +226,13 @@ public class DeliveryService {
         c.getSubmission().getAnswers().forEach((k, a) -> { if (a == Answer.YES || a == Answer.NO) answers.put(k, a == Answer.YES); });
         SignaturePayload ps = c.getSubmission().getSignature();
         Countersignature cs = c.getCountersignature();
+        String revokesId = s.getRevokesConsentId();
+        String revokedJson = revokesId == null ? null : consents.find(revokesId).map(StoredConsent::getConsentJson).orElse(null);
         return new DeliveryPayload(c.getId(), v.getTemplateKey(), s.getPatientRef(), s.getPatientName(), s.getInstitutionName(),
                 c.getConsentJson(), c.getSignedAt(), answers,
                 ps == null ? null : ps.getImageBase64(), ps == null ? null : ps.getSignerName(),
                 cs.getSignerName(), cs.getFunction(), cs.getSignedAt(), Base64.getEncoder().encodeToString(cs.getImageData()),
                 pdf.getBytes(), pdf.getSha256(), pdf.isSealed(),
-                TemplateModules.of(v.getTemplateJson(), v.getTemplateKey()));
+                TemplateModules.of(v.getTemplateJson(), v.getTemplateKey()), revokesId, revokedJson);
     }
 }

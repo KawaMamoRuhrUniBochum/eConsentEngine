@@ -43,7 +43,27 @@ public final class FhirServerTarget extends HttpTargetSupport {
         ObjectNode consent = consentWithId(p);
         put("Consent", p.consentId(), consent);
         if (sendPdf) put("DocumentReference", p.consentId() + "-pdf", documentReference(p, consent));
+        if (p.revokesConsentId() != null && p.revokedConsentJson() != null) {
+            // Widerruf: the new Consent carries all answers that are valid now, so the old one is no longer in force.
+            put("Consent", p.revokesConsentId(), withdrawn(p));
+        }
         return "Consent/" + p.consentId();
+    }
+
+    /** The consent that was withdrawn, sent again with status inactive. */
+    ObjectNode withdrawn(DeliveryPayload p) throws DeliveryException {
+        try {
+            JsonNode node = JSON.readTree(p.revokedConsentJson());
+            if (node == null || !node.isObject() || !"Consent".equals(node.path("resourceType").asText())) {
+                throw new DeliveryException("The withdrawn consent is not a FHIR Consent", false);
+            }
+            ObjectNode o = (ObjectNode) node;
+            o.put("id", p.revokesConsentId());
+            o.put("status", "inactive");
+            return o;
+        } catch (IOException e) {
+            throw new DeliveryException("The withdrawn consent cannot be read: " + e.getMessage(), false, e);
+        }
     }
 
     ObjectNode consentWithId(DeliveryPayload p) throws DeliveryException {

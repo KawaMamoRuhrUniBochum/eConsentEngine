@@ -39,6 +39,7 @@ public final class AccessRules {
         roles("POST", "/sessions", "session.start", "session", STAFF);
         roles("GET", "/sessions", "session.list", "session", STAFF, DOCTOR);
         roles("POST", "/sessions/{id}/cancel", "session.cancel", "session", STAFF);
+        roles("POST", "/consents/{id}/revocation", "consent.revoke.start", "consent", STAFF);
         roles("GET", "/form-versions", "form.list", "form", STAFF, DOCTOR, ADMIN);
         roles("POST", "/form-versions", "form.upload.legacy", "form", ADMIN);
         roles("POST", "/form-versions/{id}/retire", "form.retire.legacy", "form", ADMIN);

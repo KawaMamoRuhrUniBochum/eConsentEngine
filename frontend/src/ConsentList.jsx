@@ -53,7 +53,7 @@ export default function ConsentList({ api }) {
                     <td className="muted">{c.templateKey}</td>
                     <td>{formatDateTime(c.signedAt)}</td>
                     <td>{c.countersignedAt ? <>{formatDateTime(c.countersignedAt)}<br /><span className="muted">{c.countersignerName}</span></> : '—'}</td>
-                    <td><Chip tone={w.tone}>{w.label}</Chip></td>
+                    <td><Chip tone={w.tone}>{w.label}</Chip>{c.revokesConsentId && <> <Chip tone="bad" testid="row-revocation">Widerruf</Chip></>}{c.revocationConsentId && <> <Chip tone="bad" testid="row-revoked">widerrufen</Chip></>}</td>
                     <td className="rowactions">
                       {canCountersign && c.workflowState === 'AWAITING_COUNTERSIGNATURE' && (
                         <a className="btn small primary" href={`#/consents/${encodeURIComponent(c.id)}/countersign`}>Gegenzeichnen</a>

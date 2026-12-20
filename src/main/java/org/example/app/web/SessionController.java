@@ -27,7 +27,9 @@ public class SessionController {
     @GetMapping("/sessions/{id}/form")
     public Dtos.SessionFormDto form(@PathVariable("id") String id) {
         FormDefinition f = sessions.getForm(id);
-        return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks());
+        Dtos.RevocationDto rev = sessions.revocationInfo(sessions.getSession(id))
+                .map(r -> new Dtos.RevocationDto(r.originalConsentId(), r.originalSignedAt(), r.acceptedModuleKeys())).orElse(null);
+        return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks(), rev);
     }
 
     /** 201 when stored, 200 when the same idempotency key was submitted before. */
@@ -39,18 +41,25 @@ public class SessionController {
         return ResponseEntity.status(o.replay() ? HttpStatus.OK : HttpStatus.CREATED).body(dto);
     }
 
+    /** Staff start the Widerruf of a complete consent; the patient then signs on the tablet with the returned session. */
+    @PostMapping("/consents/{id}/revocation")
+    public ResponseEntity<Dtos.SessionDto> startRevocation(@PathVariable("id") String id) {
+        ConsentSession s = sessions.startRevocation(id);
+        return ResponseEntity.status(HttpStatus.CREATED).body(new Dtos.SessionDto(s.getId(), s.getFormVersionId(), s.getExpiresAt()));
+    }
+
     /** Newest first, for the staff list of open and finished sessions. */
     @GetMapping("/sessions")
     public java.util.List<Dtos.SessionSummaryDto> list() {
         return sessions.listSessions().stream().map(s -> new Dtos.SessionSummaryDto(s.getId(), s.getPatientRef(),
                 s.getPatientName(), sessions.templateKeyOf(s), s.getCreatedAt(), s.getExpiresAt(),
-                sessions.stateOf(s).name(), sessions.consentIdOf(s).orElse(null))).toList();
+                sessions.stateOf(s).name(), sessions.consentIdOf(s).orElse(null), s.getRevokesConsentId())).toList();
     }
 
     @PostMapping("/sessions/{id}/cancel")
     public Dtos.SessionSummaryDto cancel(@PathVariable("id") String id) {
         ConsentSession s = sessions.cancel(id);
         return new Dtos.SessionSummaryDto(s.getId(), s.getPatientRef(), s.getPatientName(), sessions.templateKeyOf(s),
-                s.getCreatedAt(), s.getExpiresAt(), sessions.stateOf(s).name(), sessions.consentIdOf(s).orElse(null));
+                s.getCreatedAt(), s.getExpiresAt(), sessions.stateOf(s).name(), sessions.consentIdOf(s).orElse(null), s.getRevokesConsentId());
     }
 }

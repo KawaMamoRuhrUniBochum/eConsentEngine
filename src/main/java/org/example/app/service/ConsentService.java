@@ -40,7 +40,14 @@ public class ConsentService {
     static final int MAX_LIMIT = 1000;
 
     /** A consent with the session (patient, institution) and form it belongs to. */
-    public record ConsentView(StoredConsent consent, ConsentSession session, String templateKey) { }
+    public record ConsentView(StoredConsent consent, ConsentSession session, String templateKey,
+                              /** Session that revokes this consent (not cancelled), or null. */ String revocationSessionId,
+                              /** The consent of that session, once the patient has signed, else null. */ String revocationConsentId) {
+        public ConsentView(StoredConsent consent, ConsentSession session, String templateKey) { this(consent, session, templateKey, null, null); }
+
+        /** The consent this one withdraws (it is a revocation), or null. */
+        public String revokesConsentId() { return session == null ? null : session.getRevokesConsentId(); }
+    }
 
     public record CountersignCommand(String idempotencyKey, String signerName, String function,
                                      String format, String imageBase64, Instant signedAt) { }
@@ -79,11 +86,12 @@ public class ConsentService {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         Map<String, String> keys = new HashMap<>();
         List<ConsentView> out = new ArrayList<>();
+        Map<String, ConsentSession> revoking = revokingSessions();
         for (StoredConsent c : consents.findAll()) {
             if (state != null && c.getWorkflowState() != state) continue;
             ConsentSession s = sessions.find(c.getSessionId()).orElse(null);
             if (!q.isEmpty() && !matches(c, s, q)) continue;
-            out.add(new ConsentView(c, s, keys.computeIfAbsent(c.getFormVersionId(), this::templateKeyOf)));
+            out.add(withRevocation(new ConsentView(c, s, keys.computeIfAbsent(c.getFormVersionId(), this::templateKeyOf)), revoking));
         }
         out.sort(Comparator.comparing((ConsentView v) -> v.consent().getCreatedAt()).reversed());
         return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;
@@ -91,7 +99,7 @@ public class ConsentService {
 
     public ConsentView get(String consentId) {
         StoredConsent c = consents.find(consentId).orElseThrow(() -> new NotFoundException("Consent not found: " + consentId));
-        return view(c);
+        return withRevocation(view(c), revokingSessions());
     }
 
     /**
@@ -162,6 +170,22 @@ public class ConsentService {
     private CountersignOutcome resolveExisting(StoredConsent c, Countersignature existing, CountersignCommand cmd) {
         if (existing.getIdempotencyKey().equals(cmd.idempotencyKey())) return new CountersignOutcome(c, true);
         throw new ConflictException("Consent was already countersigned: " + c.getId());
+    }
+
+    /** original consent id -> the session that withdraws it (cancelled sessions do not count). */
+    private Map<String, ConsentSession> revokingSessions() {
+        Map<String, ConsentSession> m = new HashMap<>();
+        for (ConsentSession s : sessions.findAll()) {
+            if (s.getRevokesConsentId() != null && s.getStatus() != org.example.app.domain.SessionStatus.CANCELLED) m.put(s.getRevokesConsentId(), s);
+        }
+        return m;
+    }
+
+    private ConsentView withRevocation(ConsentView v, Map<String, ConsentSession> revoking) {
+        ConsentSession r = revoking.get(v.consent().getId());
+        if (r == null) return v;
+        String consentId = consents.findBySession(r.getId()).map(StoredConsent::getId).orElse(null);
+        return new ConsentView(v.consent(), v.session(), v.templateKey(), r.getId(), consentId);
     }
 
     private ConsentView view(StoredConsent c) {

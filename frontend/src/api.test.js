@@ -89,6 +89,14 @@ describe('createApi', () => {
     expect(calls[0].init.body).toBeUndefined();
   });
 
+  it('startRevocation posts to the consent and returns the new session', async () => {
+    const calls = [];
+    const api = createApi('http://x', async (url, init) => { calls.push({ url, init }); return reply(201, { sessionId: 's9' })(); });
+    expect(await api.startRevocation('c/1')).toEqual({ sessionId: 's9' });
+    expect(calls[0].url).toBe('http://x/consents/c%2F1/revocation');
+    expect(calls[0].init.method).toBe('POST');
+  });
+
   it('getFhir asks for application/fhir+json, which is all the endpoint produces', async () => {
     const calls = [];
     const api = createApi('http://x', async (url, init) => { calls.push({ url, init }); return reply(200, { resourceType: 'Consent' })(); });

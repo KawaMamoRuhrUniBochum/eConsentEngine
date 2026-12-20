@@ -101,6 +101,24 @@ class TargetsTest {
     }
 
     @Test
+    @DisplayName("FHIR: a Widerruf is sent and the withdrawn consent is sent again with status inactive")
+    void fhirRevocation() throws Exception {
+        DeliveryPayload p = payload();
+        DeliveryPayload rev = new DeliveryPayload(p.consentId(), p.templateKey(), p.patientRef(), p.patientName(), p.institutionName(), p.consentJson(),
+                p.signedAt(), p.answers(), p.patientSignatureBase64(), p.patientSignerName(), p.countersignerName(), p.countersignerFunction(),
+                p.countersignedAt(), p.countersignatureBase64(), p.pdf(), p.pdfSha256(), p.pdfSealed(), List.of(), "c-0",
+                "{\"resourceType\":\"Consent\",\"id\":\"engine\",\"status\":\"active\",\"patient\":{\"reference\":\"Patient/psn_4711\"}}");
+        try (Fake f = new Fake()) {
+            new FhirServerTarget(f.url(), HTTP, none(), T, true).deliver(rev);
+            assertEquals(List.of("/Consent/c-1", "/DocumentReference/c-1-pdf", "/Consent/c-0"), f.seen.stream().map(Seen::path).toList());
+            JsonNode old = JSON.readTree(f.seen.get(2).body());
+            assertEquals("inactive", old.path("status").asText());
+            assertEquals("c-0", old.path("id").asText());
+            assertEquals("active", JSON.readTree(f.seen.get(0).body()).path("status").asText(), "the new consent keeps its own status");
+        }
+    }
+
+    @Test
     @DisplayName("FHIR: without send-pdf only the Consent is sent")
     void fhirWithoutPdf() throws Exception {
         try (Fake f = new Fake()) {

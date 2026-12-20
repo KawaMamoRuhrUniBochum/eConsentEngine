@@ -6,8 +6,11 @@ import org.example.app.store.FormVersionStore;
 import org.example.app.store.SessionStore;
 import org.example.consent.form.FormDefinition;
 import org.example.consent.populator.ConsentRequest;
+import org.example.consent.submission.Answer;
 import org.example.consent.submission.SessionContext;
 import org.example.consent.submission.SubmissionMapper;
+import org.example.consent.submission.SubmissionProblem;
+import org.example.consent.submission.SubmissionRejectedException;
 import org.example.consent.submission.TabletSubmission;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -117,7 +120,10 @@ public class SessionService {
         FormVersion version = formVersionOf(session);
         SessionContext context = contextOf(session);
         FormDefinition form = runtime.formFor(version, context);
-        ConsentRequest request = mapper.toRequest(form, context, submission); // throws SubmissionRejectedException
+        RevocationInfo revocation = revocationInfo(session).orElse(null);
+        // throws SubmissionRejectedException; a revocation may decline mandatory questions
+        ConsentRequest request = mapper.toRequest(form, context, submission, revocation != null);
+        if (revocation != null) checkRevocation(revocation, submission);
 
         StoredConsent candidate = buildStoredConsent(session, version, submission, request);
         StoredConsent stored = consents.saveIfSessionHasNone(candidate);
@@ -129,6 +135,70 @@ public class SessionService {
         sessions.save(session);
         logger.info("Consent {} stored for session {} with status {}", stored.getId(), sessionId, stored.getStatus());
         return new SubmissionOutcome(stored, false);
+    }
+
+    /** What a revocation session withdraws: the consent, when it was signed, and the questions that were answered YES (only those can be withdrawn). */
+    public record RevocationInfo(String originalConsentId, Instant originalSignedAt, List<String> acceptedModuleKeys) { }
+
+    /**
+     * Staff start the Widerruf of a complete consent: a new session that the patient signs on the tablet.
+     * Only the newest consent of a chain can be revoked (one that has no revocation yet, not even an open one).
+     * The form version of the original is used even if a newer one is active now.
+     * @throws NotFoundException unknown consent
+     * @throws ConflictException not complete, already revoked, or nothing left to revoke
+     */
+    public ConsentSession startRevocation(String consentId) {
+        StoredConsent original = consents.find(consentId).orElseThrow(() -> new NotFoundException("Consent not found: " + consentId));
+        if (original.getWorkflowState() != WorkflowState.COMPLETE) {
+            throw new ConflictException("Only a complete consent (both signatures) can be revoked (state " + original.getWorkflowState() + ")");
+        }
+        for (ConsentSession other : sessions.findAll()) {
+            if (consentId.equals(other.getRevokesConsentId()) && other.getStatus() != SessionStatus.CANCELLED) {
+                throw new ConflictException("This consent already has a revocation (session " + other.getId()
+                        + (other.getStatus() == SessionStatus.OPEN ? "), cancel that session first if it is not needed" : ")"));
+            }
+        }
+        if (acceptedKeys(original).isEmpty()) throw new ConflictException("Nothing is left to revoke: no question of this consent is answered with yes");
+        ConsentSession originalSession = getSession(original.getSessionId());
+        FormVersion version = formVersions.find(original.getFormVersionId())
+                .orElseThrow(() -> new NotFoundException("Form version not found: " + original.getFormVersionId()));
+        Instant now = clock.instant();
+        ConsentSession session = new ConsentSession(ids.get(), version.getId(), originalSession.getPatientRef(), originalSession.getOrganizationRef(),
+                originalSession.getPatientName(), originalSession.getInstitutionName(), now, now.plus(sessionTtl), consentId);
+        sessions.save(session);
+        logger.info("Revocation session {} started for consent {}", session.getId(), consentId);
+        return session;
+    }
+
+    public java.util.Optional<RevocationInfo> revocationInfo(ConsentSession s) {
+        if (!s.isRevocation()) return java.util.Optional.empty();
+        StoredConsent original = consents.find(s.getRevokesConsentId())
+                .orElseThrow(() -> new NotFoundException("Consent not found: " + s.getRevokesConsentId()));
+        return java.util.Optional.of(new RevocationInfo(original.getId(), original.getSignedAt(), acceptedKeys(original)));
+    }
+
+    private static List<String> acceptedKeys(StoredConsent c) {
+        List<String> keys = new ArrayList<>();
+        if (c.getSubmission() != null) c.getSubmission().getAnswers().forEach((k, a) -> { if (a == Answer.YES) keys.add(k); });
+        return keys;
+    }
+
+    /** A revocation can only turn YES into NO, and must turn at least one. */
+    private void checkRevocation(RevocationInfo info, TabletSubmission submission) {
+        List<SubmissionProblem> problems = new ArrayList<>();
+        int changed = 0;
+        for (var e : submission.getAnswers().entrySet()) {
+            boolean wasYes = info.acceptedModuleKeys().contains(e.getKey());
+            if (wasYes && e.getValue() == Answer.NO) changed++;
+            if (!wasYes && e.getValue() == Answer.YES) {
+                problems.add(new SubmissionProblem(SubmissionProblem.Code.REVOCATION_GRANTS_NEW_CONSENT, e.getKey(),
+                        "A revocation cannot give a consent that was not given before"));
+            }
+        }
+        if (changed == 0) {
+            problems.add(new SubmissionProblem(SubmissionProblem.Code.REVOCATION_CHANGES_NOTHING, null, "Nothing is revoked: choose at least one consent to withdraw"));
+        }
+        if (!problems.isEmpty()) throw new SubmissionRejectedException(problems);
     }
 
     /** Where a session stands for the staff list. */

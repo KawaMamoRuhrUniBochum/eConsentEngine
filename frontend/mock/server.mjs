@@ -41,6 +41,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     ['POST', /^\/auth\/login$/, null], ['POST', /^\/auth\/logout$/, '*'], ['GET', /^\/auth\/me$/, '*'], ['POST', /^\/auth\/password$/, '*'],
     ['GET', /^\/sessions\/[^/]+\/form$/, null], ['POST', /^\/sessions\/[^/]+\/submission$/, null],
     ['POST', /^\/sessions$/, ['STAFF']], ['GET', /^\/sessions$/, ['STAFF', 'DOCTOR']], ['POST', /^\/sessions\/[^/]+\/cancel$/, ['STAFF']],
+    ['POST', /^\/consents\/[^/]+\/revocation$/, ['STAFF']],
     ['GET', /^\/patients\/config$/, ['STAFF']], ['POST', /^\/patients\/search$/, ['STAFF']],
     ['GET', /^\/form-versions$/, ['STAFF', 'DOCTOR', 'ADMIN']],
     ['GET', /^\/consents(\/[^/]+(\/(document|fhir|pdf|pdf\/info))?)?$/, ['STAFF', 'DOCTOR', 'AUDITOR']],
@@ -90,8 +91,14 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       }
       return { ...b, titleHtml: fill(b.titleHtml), textHtml };
     });
-    return { sessionId: s.id, templateKey: FORM.templateKey, headerHtml: FORM.headerHtml, titleHtml: FORM.titleHtml, blocks };
+    const out = { sessionId: s.id, templateKey: FORM.templateKey, headerHtml: FORM.headerHtml, titleHtml: FORM.titleHtml, blocks };
+    if (s.revokesConsentId) {
+      const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
+      out.revocation = { originalConsentId: s.revokesConsentId, originalSignedAt: orig?.signedAt ?? null, acceptedModuleKeys: acceptedKeysOf(orig) };
+    }
+    return out;
   }
+  const acceptedKeysOf = (c) => Object.entries(c?.answers ?? {}).filter(([, v]) => v === 'YES').map(([k]) => k);
 
   function validate(s, body) {
     const out = [];
@@ -105,7 +112,17 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     for (const b of f.blocks.filter((x) => x.type === 'QUESTION')) {
       const a = answers[b.moduleKey];
       if (a !== 'YES' && a !== 'NO') out.push({ code: 'MISSING_ANSWER', moduleKey: b.moduleKey, message: `No answer for ${b.moduleName}` });
-      else if (b.mandatory && a !== 'YES') out.push({ code: 'MANDATORY_DECLINED', moduleKey: b.moduleKey, message: `${b.moduleName} is mandatory` });
+      else if (b.mandatory && a !== 'YES' && !s.revokesConsentId) out.push({ code: 'MANDATORY_DECLINED', moduleKey: b.moduleKey, message: `${b.moduleName} is mandatory` });
+    }
+    if (s.revokesConsentId) {
+      const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
+      const before = new Set(acceptedKeysOf(orig));
+      let changed = false;
+      for (const [k, a] of Object.entries(answers)) {
+        if (a === 'YES' && !before.has(k)) out.push({ code: 'REVOCATION_GRANTS_NEW_CONSENT', moduleKey: k, message: 'A withdrawal cannot grant a new consent' });
+        if (a === 'NO' && before.has(k)) changed = true;
+      }
+      if (!changed) out.push({ code: 'REVOCATION_CHANGES_NOTHING', message: 'Nothing is withdrawn' });
     }
     const sig = body.signature;
     if (!sig) out.push({ code: 'SIGNATURE_MISSING', message: 'No signature' });
@@ -124,11 +141,17 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     return {
       id: randomUUID(), key: body.idempotencyKey, sessionId: s.id, createdAt: new Date(),
       status: s.patientRef.endsWith('ATTN') ? 'FAILED_VALIDATION' : 'READY',
-      signedAt: body.signedAt, signature: body.signature,
+      signedAt: body.signedAt, signature: body.signature, answers: body.answers ?? {},
       narrativeHtml: f.blocks.map((b) => `${b.titleHtml}${b.textHtml}`).join(''),
       counter: null,
     };
   }
+  const revocationHtmlOf = (s, c) => {
+    const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
+    const before = acceptedKeysOf(orig);
+    const gone = before.filter((k) => c.answers?.[k] !== 'YES');
+    return `<p>Widerruf der Einwilligung Nr. ${s.revokesConsentId}: ${gone.length} von ${before.length} Bereichen widerrufen.</p>`;
+  };
   const sha256 = (b) => createHash('sha256').update(b).digest('hex');
   const makePdf = (c) => Buffer.from(`%PDF-1.7\n% mock PDF for consent ${c.id} created ${new Date().toISOString()}\n%%EOF\n`, 'latin1');
   /** Ensures the PDF of a complete consent, like ConsentPdfService.ensure. */
@@ -150,11 +173,15 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     id: c.id, sessionId: s.id, patientRef: s.patientRef, patientName: s.patientName, institutionName: s.institutionName,
     templateKey: FORM.templateKey, status: c.status, workflowState: workflow(c), signedAt: c.signedAt,
     countersignedAt: c.counter?.signedAt ?? null, countersignerName: c.counter?.signerName ?? null,
+    revokesConsentId: s.revokesConsentId ?? null,
+    revocationSessionId: revokingSession(c.id)?.id ?? null,
+    revocationConsentId: revokingSession(c.id)?.consent?.id ?? null,
   });
+  const revokingSession = (consentId) => [...sessions.values()].find((x) => x.revokesConsentId === consentId && !x.cancelled);
   const sessionState = (s) => (s.consent ? 'SUBMITTED' : s.cancelled ? 'CANCELLED' : Date.now() >= s.expiresAt.getTime() ? 'EXPIRED' : 'OPEN');
   const sessionSummary = (s) => ({
     sessionId: s.id, patientRef: s.patientRef, patientName: s.patientName, templateKey: FORM.templateKey,
-    createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString(), state: sessionState(s), consentId: s.consent?.id ?? null,
+    createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString(), state: sessionState(s), consentId: s.consent?.id ?? null, revokesConsentId: s.revokesConsentId ?? null,
   });
 
   const adminDto = (v) => {
@@ -466,6 +493,19 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
           .map((p) => ({ ...p, patientRef: 'Patient/' + p.patientId }));
         return send(res, 200, { patients: hits, truncated: false });
       }
+      if ((m = /^\/consents\/([^/]+)\/revocation$/.exec(path)) && req.method === 'POST') {
+        const hit = consentList().find((x) => x.c.id === decodeURIComponent(m[1]));
+        if (!hit) return problem(res, 404, 'Not Found', `Consent not found: ${m[1]}`);
+        if (workflow(hit.c) !== 'COMPLETE') return problem(res, 409, 'Conflict', 'Only a complete consent can be withdrawn');
+        if (revokingSession(hit.c.id)) return problem(res, 409, 'Conflict', 'This consent already has a withdrawal; cancel that session first if it is not needed');
+        if (!acceptedKeysOf(hit.c).length) return problem(res, 409, 'Conflict', 'Nothing in this consent was agreed to, there is nothing to withdraw');
+        const id = randomUUID();
+        const expiresAt = new Date(Date.now() + 60 * 60_000);
+        sessions.set(id, { id, formVersionId: hit.s.formVersionId, patientRef: hit.s.patientRef, patientName: hit.s.patientName, institutionName: hit.s.institutionName,
+          createdAt: new Date(), expiresAt, consent: null, dropped: false, cancelled: false, revokesConsentId: hit.c.id });
+        log.starts.push({ revokes: hit.c.id });
+        return send(res, 201, { sessionId: id, formVersionId: hit.s.formVersionId, expiresAt: expiresAt.toISOString() });
+      }
       if (req.method === 'GET' && path === '/form-versions') return send(res, 200, versions.filter((v) => v.status === 'ACTIVE'));
 
       if (req.method === 'POST' && path === '/sessions') {
@@ -529,7 +569,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
         const { s, c } = hit;
         if (req.method === 'GET' && m[2] === 'document') {
           return send(res, 200, {
-            consent: summary(hit), messages: [], textHash: 'mockhash', narrativeHtml: c.narrativeHtml,
+            consent: summary(hit), messages: [], textHash: 'mockhash', narrativeHtml: c.narrativeHtml, revocationHtml: s.revokesConsentId ? revocationHtmlOf(s, c) : null,
             patientSignature: c.signature ? { signerName: c.signature.signerName, function: null, format: c.signature.format, imageBase64: c.signature.imageBase64, signedAt: c.signedAt } : null,
             countersignature: c.counter ? { signerName: c.counter.signerName, function: c.counter.function, format: c.counter.format, imageBase64: c.counter.imageBase64, signedAt: c.counter.signedAt } : null,
           });

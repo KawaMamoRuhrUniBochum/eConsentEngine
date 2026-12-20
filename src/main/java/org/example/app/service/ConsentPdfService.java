@@ -81,7 +81,8 @@ public class ConsentPdfService {
         }
         PdfDocumentModel model = modelOf(c);
         byte[] raw = renderer.render(model);
-        PdfSealer.Result sealed = sealer.seal(raw, "Einwilligung " + c.getId());
+        boolean revocation = sessions.find(c.getSessionId()).map(ConsentSession::isRevocation).orElse(false);
+        PdfSealer.Result sealed = sealer.seal(raw, (revocation ? "Widerruf " : "Einwilligung ") + c.getId());
         ConsentPdf made = new ConsentPdf(consentId, sealed.pdf(), sha256(sealed.pdf()), sealed.sealed(),
                 sealed.description(), clock.instant());
         ConsentPdf stored = pdfs.saveIfAbsent(made);
@@ -140,9 +141,61 @@ public class ConsentPdfService {
                     when(cs.getSignedAt()), cs.getImageData(), "Unterschrift im Format " + cs.getFormat() + " nicht darstellbar"));
         }
 
+        if (s.isRevocation()) return revocationModel(c, s, header, form, given, sigs);
+
         String footer = "Einwilligung " + c.getId() + "  ·  Hash des Einwilligungstextes (SHA-256): " + nz(c.getTextHash());
         return new PdfDocumentModel("Einwilligungserklärung", header, HtmlToBlocks.convert(c.getNarrativeHtml()),
                 answers, sigs, footer, clock.instant());
+    }
+
+    /** What a Widerruf says: the answers table lines, the statement, and the consent it withdraws. */
+    private record RevocationParts(StoredConsent original, List<PdfDocumentModel.AnswerLine> lines, RevocationText.Statement statement) { }
+
+    private RevocationParts revocationParts(StoredConsent c, ConsentSession s, FormDefinition form, Map<String, Answer> given) {
+        StoredConsent original = consents.find(s.getRevokesConsentId())
+                .orElseThrow(() -> new NotFoundException("Consent not found: " + s.getRevokesConsentId()));
+        Map<String, Answer> before = original.getSubmission() != null ? original.getSubmission().getAnswers() : Map.of();
+        List<PdfDocumentModel.AnswerLine> lines = new ArrayList<>();
+        List<String> revokedNames = new ArrayList<>();
+        int stays = 0;
+        for (FormBlock b : form.getBlocks()) {
+            if (!b.isQuestion()) continue;
+            boolean wasYes = before.get(b.getModuleKey()) == Answer.YES;
+            boolean isYes = given.get(b.getModuleKey()) == Answer.YES;
+            String name = readableName(b);
+            String text;
+            if (wasYes && !isYes) { text = "Widerrufen"; revokedNames.add(name); }
+            else if (isYes) { text = "Ja (bleibt bestehen)"; stays++; }
+            else text = "Nein";
+            lines.add(new PdfDocumentModel.AnswerLine(name + (b.isMandatory() ? " (erforderlich)" : ""), text));
+        }
+        return new RevocationParts(original, lines, RevocationText.of(original.getSignedAt(), original.getId(), revokedNames, stays == 0));
+    }
+
+    /** The statement of a Widerruf for the detail page; empty when the consent is an ordinary one. */
+    public Optional<RevocationText.Statement> revocationStatement(String consentId) {
+        StoredConsent c = consents.find(consentId).orElseThrow(() -> new NotFoundException("Consent not found: " + consentId));
+        ConsentSession s = sessions.find(c.getSessionId()).orElse(null);
+        if (s == null || !s.isRevocation()) return Optional.empty();
+        FormVersion version = formVersions.find(c.getFormVersionId()).orElseThrow(() -> new NotFoundException("Form version not found: " + c.getFormVersionId()));
+        FormDefinition form = runtime.formFor(version, new SessionContext(s.getPatientRef(), s.getOrganizationRef())
+                .patientName(s.getPatientName()).institutionName(s.getInstitutionName()));
+        return Optional.of(revocationParts(c, s, form, c.getSubmission() != null ? c.getSubmission().getAnswers() : Map.of()).statement());
+    }
+
+    /**
+     * The Widerruf: what the patient withdrew (answers table with "Widerrufen"), the fixed statement, both signatures.
+     * The footer carries the hash of the statement text; the hash of the consent text belongs to the withdrawn consent.
+     */
+    private PdfDocumentModel revocationModel(StoredConsent c, ConsentSession s, List<String> header, FormDefinition form,
+                                             Map<String, Answer> given, List<PdfDocumentModel.SignatureSection> sigs) {
+        RevocationParts parts = revocationParts(c, s, form, given);
+        header.set(header.size() - 1, "Widerruf Nr. " + c.getId());
+        header.add("Widerrufene Einwilligung Nr. " + parts.original().getId());
+        String footer = "Widerruf " + c.getId() + "  ·  Hash des Widerrufstextes (SHA-256): "
+                + sha256(parts.statement().plain().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return new PdfDocumentModel("Widerruf der Einwilligung", header, HtmlToBlocks.convert(parts.statement().html()),
+                parts.lines(), sigs, footer, clock.instant());
     }
 
     /** The name the template gives the question: title, else short text, else label, else the technical module name. */

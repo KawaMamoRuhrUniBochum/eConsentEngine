@@ -46,7 +46,7 @@ export default function SessionList({ api }) {
                     <td className="muted">{s.templateKey}</td>
                     <td>{formatDateTime(s.createdAt)}</td>
                     <td>{formatDateTime(s.expiresAt)}</td>
-                    <td><Chip tone={st.tone}>{st.label}</Chip></td>
+                    <td><Chip tone={st.tone}>{st.label}</Chip>{s.revokesConsentId && <> <Chip tone="bad" testid="session-revocation">Widerruf</Chip></>}</td>
                     <td className="rowactions">
                       {s.state === 'OPEN' && (
                         <>

@@ -51,9 +51,21 @@ function SignatureBox({ title, sig, who, children }) {
 /** One consent: signed text, both signatures, print copy, FHIR resource. */
 export default function ConsentDetail({ api, id }) {
   const canCountersign = useCan('DOCTOR');
+  const canRevoke = useCan('STAFF');
+  const [revocation, setRevocation] = useState(null);
+  const [revokeError, setRevokeError] = useState(null);
   const { data: doc, error, loading, reload } = useLoad(() => api.getDocument(id), [id]);
   const [fhir, setFhir] = useState(null);
   const [fhirError, setFhirError] = useState(null);
+
+  const startRevocation = async () => {
+    setRevokeError(null);
+    try {
+      const s = await api.startRevocation(id);
+      setRevocation({ ...s, link: `${location.origin}${location.pathname}#/s/${s.sessionId}` });
+      reload();
+    } catch (e) { setRevokeError(describeStaffError(e)); }
+  };
 
   const showFhir = async () => {
     if (fhir) { setFhir(null); return; }
@@ -72,7 +84,17 @@ export default function ConsentDetail({ api, id }) {
         <p><a href="#/consents">← Alle Einwilligungen</a></p>
         <PageTitle>{c.patientName || c.patientRef}</PageTitle>
         <p className="muted">{c.patientRef} · {c.templateKey} · Nr. {c.id.slice(0, 8)}</p>
-        <p><Chip tone={w.tone} testid="detail-state">{w.label}</Chip></p>
+        <p>
+          <Chip tone={w.tone} testid="detail-state">{w.label}</Chip>
+          {c.revokesConsentId && <> <Chip tone="bad" testid="detail-is-revocation">Widerruf</Chip></>}
+          {c.revocationConsentId && <> <Chip tone="bad" testid="detail-revoked">Widerruf liegt vor</Chip></>}
+        </p>
+        {c.revokesConsentId && (
+          <p className="muted" data-testid="revokes-link">Widerruf der <a href={`#/consents/${encodeURIComponent(c.revokesConsentId)}`}>Einwilligung Nr. {c.revokesConsentId.slice(0, 8)}</a></p>
+        )}
+        {c.revocationConsentId && (
+          <p className="muted" data-testid="revoked-link">Widerrufen durch <a href={`#/consents/${encodeURIComponent(c.revocationConsentId)}`}>Widerruf Nr. {c.revocationConsentId.slice(0, 8)}</a>. Gültig ist der Stand dieses Widerrufs.</p>
+        )}
         {c.workflowState === 'NEEDS_ATTENTION' && (
           <div className="panel error" data-testid="attention">
             <p>Die Einwilligung wurde gespeichert, aber nicht fehlerfrei erstellt (Status {c.status}). Sie kann nicht gegenzeichnet werden.</p>
@@ -89,6 +111,28 @@ export default function ConsentDetail({ api, id }) {
         {c.workflowState === 'AWAITING_COUNTERSIGNATURE' && (
           <p className="muted">Eine Kopie sollte erst gedruckt werden, wenn beide Unterschriften vorliegen.</p>
         )}
+        {c.workflowState === 'COMPLETE' && canRevoke && !c.revocationSessionId && !revocation && (
+          <div className="panel" data-testid="revoke-panel">
+            <h2>Widerruf</h2>
+            <p>Wenn die Patientin / der Patient die Einwilligung ganz oder teilweise widerrufen möchte, starten Sie hier die Unterschrift am Tablet.</p>
+            <button type="button" className="btn" onClick={startRevocation} data-testid="start-revocation">Widerruf starten</button>
+          </div>
+        )}
+        {revocation && (
+          <div className="panel ok" data-testid="revocation-started">
+            <h2>Widerruf gestartet</h2>
+            <p>Geben Sie das Tablet der Patientin / dem Patienten. Gültig bis {formatDateTime(revocation.expiresAt)}.</p>
+            <p><code className="link" data-testid="revocation-link">{revocation.link}</code></p>
+            <div className="actions tight">
+              <button type="button" className="btn primary" onClick={() => { location.hash = `#/s/${revocation.sessionId}`; }} data-testid="open-revocation">Auf diesem Tablet öffnen</button>
+              <button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(revocation.link)}>Link kopieren</button>
+            </div>
+          </div>
+        )}
+        {!revocation && c.revocationSessionId && !c.revocationConsentId && (
+          <p className="panel" data-testid="revocation-pending">Ein Widerruf wurde gestartet, die Patientin / der Patient hat noch nicht unterschrieben (Sitzung {c.revocationSessionId.slice(0, 8)}). Unter „Offene Sitzungen“ kann er abgebrochen werden.</p>
+        )}
+        <ErrorPanel info={revokeError} />
         {c.workflowState === 'COMPLETE' && <PdfPanel api={api} id={c.id} />}
         <ErrorPanel info={fhirError} />
         {fhir && <pre className="fhir" data-testid="fhir">{fhir}</pre>}
@@ -96,12 +140,14 @@ export default function ConsentDetail({ api, id }) {
 
       <article className="printdoc" data-testid="printdoc">
         <header className="printhead">
-          <h2>Einwilligungserklärung</h2>
+          <h2>{c.revokesConsentId ? 'Widerruf der Einwilligung' : 'Einwilligungserklärung'}</h2>
           <p><strong>{c.patientName || '—'}</strong> · {c.patientRef}<br />
             {c.institutionName} · {c.templateKey}<br />
             Erklärung vom {formatDateTime(c.signedAt)} · Nr. {c.id}</p>
         </header>
-        {doc.narrativeHtml
+        {doc.revocationHtml
+          ? <Html html={doc.revocationHtml} className="narrative" />
+          : doc.narrativeHtml
           ? <Html html={doc.narrativeHtml} className="narrative" />
           : <p className="muted">Der unterschriebene Text ist für diese Einwilligung nicht gespeichert.</p>}
         <section className="sigrow">

@@ -83,6 +83,8 @@ const PROBLEM_TEXT = {
   SIGNED_AT_IN_FUTURE: 'Die Uhrzeit dieses Geräts weicht stark ab. Bitte Personal rufen.',
   PATIENT_MISSING: 'Der Sitzung ist keine Patientenreferenz zugeordnet. Bitte Personal rufen.',
   ORGANIZATION_MISSING: 'Der Sitzung ist keine Einrichtung zugeordnet. Bitte Personal rufen.',
+  REVOCATION_CHANGES_NOTHING: 'Bitte wählen Sie mindestens einen Bereich aus, den Sie widerrufen möchten.',
+  REVOCATION_GRANTS_NEW_CONSENT: 'Ein Widerruf kann keine neue Einwilligung erteilen. Bitte Personal rufen.',
 };
 
 export function describeProblem(p) {

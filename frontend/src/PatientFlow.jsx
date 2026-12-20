@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Html from './Html.jsx';
+import RevocationFlow, { RevocationDone } from './RevocationFlow.jsx';
 import SignaturePad from './SignaturePad.jsx';
 import {
   NO, YES, blockers, buildSubmission, describeProblem, excerpt, firstOpenQuestion, progress, sanitizeDraft,
@@ -88,7 +89,7 @@ export default function PatientFlow({ sessionId, api }) {
       const f = await api.getForm(sessionId);
       setForm(f);
       setAnswers(sanitizeDraft(f.blocks, memory.loadDraft()));
-      setPhase('welcome');
+      setPhase(f.revocation ? 'revocation' : 'welcome');
     } catch (e) {
       setLoadError(describeError(e));
       setPhase('error');
@@ -168,6 +169,10 @@ export default function PatientFlow({ sessionId, api }) {
       </main>
     );
   }
+
+  if (phase === 'revocation') return <RevocationFlow sessionId={sessionId} api={api} form={form} />;
+
+  if (phase === 'done' && result?.revocation) return <RevocationDone result={result} />;
 
   if (phase === 'done') {
     const ok = result?.status === 'READY';

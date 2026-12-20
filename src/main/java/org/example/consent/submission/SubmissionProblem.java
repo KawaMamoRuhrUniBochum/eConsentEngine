@@ -15,7 +15,9 @@ public final class SubmissionProblem {
         PATIENT_MISSING,
         ORGANIZATION_MISSING,
         SIGNER_FUNCTION_MISSING,
-        SIGNED_BEFORE_PATIENT
+        SIGNED_BEFORE_PATIENT,
+        REVOCATION_CHANGES_NOTHING,
+        REVOCATION_GRANTS_NEW_CONSENT
     }
 
     private final Code code;

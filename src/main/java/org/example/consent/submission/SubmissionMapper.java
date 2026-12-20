@@ -40,6 +40,14 @@ public class SubmissionMapper {
     public SubmissionMapper(Clock clock) { this.clock = clock; }
 
     public ConsentRequest toRequest(FormDefinition form, SessionContext session, TabletSubmission submission) {
+        return toRequest(form, session, submission, false);
+    }
+
+    /**
+     * @param revocation true for a Widerruf: a mandatory question may then be answered NO (withdrawing the consent
+     *                   withdraws the mandatory parts too). Everything else is checked as for a consent.
+     */
+    public ConsentRequest toRequest(FormDefinition form, SessionContext session, TabletSubmission submission, boolean revocation) {
         List<SubmissionProblem> problems = new ArrayList<>();
 
         if (session == null || isBlank(session.getPatientId()))
@@ -62,7 +70,7 @@ public class SubmissionMapper {
             Answer a = answers.get(q.getModuleKey());
             if (a == null) {
                 problems.add(new SubmissionProblem(Code.MISSING_ANSWER, q.getModuleKey(), "No answer for " + q.getModuleName()));
-            } else if (q.isMandatory() && a == Answer.NO) {
+            } else if (!revocation && q.isMandatory() && a == Answer.NO) {
                 problems.add(new SubmissionProblem(Code.MANDATORY_DECLINED, q.getModuleKey(),
                         q.getModuleName() + " is mandatory and was declined"));
             }

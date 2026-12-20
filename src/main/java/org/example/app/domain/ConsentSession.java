@@ -16,10 +16,18 @@ public final class ConsentSession {
     private final String institutionName;
     private final Instant createdAt;
     private final Instant expiresAt;
+    private final String revokesConsentId;
     private volatile SessionStatus status = SessionStatus.OPEN;
 
     public ConsentSession(String id, String formVersionId, String patientRef, String organizationRef,
                           String patientName, String institutionName, Instant createdAt, Instant expiresAt) {
+        this(id, formVersionId, patientRef, organizationRef, patientName, institutionName, createdAt, expiresAt, null);
+    }
+
+    /** @param revokesConsentId null for a normal consent; otherwise this session is the revocation (Widerruf) of that consent */
+    public ConsentSession(String id, String formVersionId, String patientRef, String organizationRef,
+                          String patientName, String institutionName, Instant createdAt, Instant expiresAt,
+                          String revokesConsentId) {
         this.id = id;
         this.formVersionId = formVersionId;
         this.patientRef = patientRef;
@@ -28,6 +36,7 @@ public final class ConsentSession {
         this.institutionName = institutionName;
         this.createdAt = createdAt;
         this.expiresAt = expiresAt;
+        this.revokesConsentId = revokesConsentId;
     }
 
     public String getId() { return id; }
@@ -38,6 +47,9 @@ public final class ConsentSession {
     public String getInstitutionName() { return institutionName; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getExpiresAt() { return expiresAt; }
+    /** The consent this session withdraws (Widerruf), or null for an ordinary consent session. */
+    public String getRevokesConsentId() { return revokesConsentId; }
+    public boolean isRevocation() { return revokesConsentId != null; }
     public SessionStatus getStatus() { return status; }
     public void setStatus(SessionStatus status) { this.status = status; }
 

@@ -60,7 +60,9 @@ public class ConsentController {
         Dtos.SignatureDto counter = cs == null ? null
                 : new Dtos.SignatureDto(cs.getSignerName(), cs.getFunction(), cs.getFormat(),
                         Base64.getEncoder().encodeToString(cs.getImageData()), cs.getSignedAt());
-        return new Dtos.ConsentDocumentDto(summary(v), c.getMessages(), c.getTextHash(), c.getNarrativeHtml(), patient, counter);
+        String revocationHtml = v.session() != null && v.session().isRevocation()
+                ? pdfs.revocationStatement(id).map(org.example.app.service.RevocationText.Statement::html).orElse(null) : null;
+        return new Dtos.ConsentDocumentDto(summary(v), c.getMessages(), c.getTextHash(), c.getNarrativeHtml(), patient, counter, revocationHtml);
     }
 
     /** The informing person signs. 201 when stored, 200 when the same idempotency key was used before. */
@@ -117,6 +119,7 @@ public class ConsentController {
         return new Dtos.ConsentSummaryDto(c.getId(), c.getSessionId(),
                 s == null ? null : s.getPatientRef(), s == null ? null : s.getPatientName(),
                 s == null ? null : s.getInstitutionName(), v.templateKey(), c.getStatus(), c.getWorkflowState(),
-                c.getSignedAt(), cs == null ? null : cs.getSignedAt(), cs == null ? null : cs.getSignerName());
+                c.getSignedAt(), cs == null ? null : cs.getSignedAt(), cs == null ? null : cs.getSignerName(),
+                v.revokesConsentId(), v.revocationSessionId(), v.revocationConsentId());
     }
 }

@@ -19,7 +19,7 @@ as proof of what was signed.
 3. [Quick start](#quick-start)
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
-   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect); [patient lookup](#patient-lookup-in-the-hospital-system-hl7-v2-via-mirth-connect--nexus-is))
+   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect); [patient lookup](#patient-lookup-in-the-hospital-system-hl7-v2-via-mirth-connect--nexus-is); [Widerruf](#revocation-widerruf))
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
@@ -249,7 +249,7 @@ and create the real accounts; give `admin` a strong password or disable it once 
 | Role | May |
 | :--- | :--- |
 | **Admin** | Forms, validity catalog, activation, delivery, **users**, audit log, Swagger UI. Cannot start sessions or countersign unless it also has those roles. |
-| **Staff** (Station) | Start and cancel sessions, see consents and PDFs, check PDFs. |
+| **Staff** (Station) | Start and cancel sessions, start a Widerruf, see consents and PDFs, check PDFs. |
 | **Doctor** (informing person) | See consents and PDFs, **countersign** (the signer name is always the display name of the signed-in account; the server ignores any other name. Only the function is chosen, and remembered per user in the browser), see the session list. |
 | **Auditor** | **Read only**: consents, PDFs, PDF check, audit log. Cannot start, cancel, countersign or change anything. |
 
@@ -373,6 +373,44 @@ Hits are shown on the screen and are not stored; only what staff pick ends up in
 
 **Status of the tests.** The query message, the answer parser, the MLLP framing (including timeouts, closed connections and character sets) and the search screen were tested against a *fake* engine and a fake HL7 answer written for this project.
 It has not been tried against a real Mirth, Nexus IS or KIS: every site answers a little differently (field positions, identifier types, character set), and the settings above exist for that reason. Try it first with a test patient and send the engine's raw answer if something does not show.
+
+## Revocation (Widerruf)
+
+A patient may withdraw a consent completely or only some of its modules. The withdrawal is handled like the consent itself, so there is
+evidence of it: the patient signs on the tablet, the informing person countersigns, a PDF is created and sealed, and the result is delivered.
+
+**Flow**
+
+1. Staff opens a **complete** consent (**Einwilligungen** -> detail) and presses **Widerruf starten**. This creates a normal session that points at that consent.
+2. On the tablet the patient sees the questions they agreed to, picks what to withdraw (or **Alles widerrufen**), reads the fixed statement and signs.
+3. The doctor countersigns as usual (the hand-over link is the same). The PDF is created, titled "Widerruf der Einwilligung", with the
+   statement, a table "Widerrufen / Ja (bleibt bestehen) / Nein" and the numbers of both consents.
+4. In the lists both consents carry a chip ("Widerruf" / "Widerruf liegt vor"); the detail pages link to each other. The newest consent is the valid state.
+
+**Rules (checked by the server, not only by the screen)**
+
+| Rule | Error |
+| :--- | :--- |
+| The original must be complete (both signatures) | `409` |
+| Only one open or finished Widerruf per consent; cancel an unwanted session first (**Offene Sitzungen**). Enforced in the database too (migration `V3__revocation.sql`) | `409` |
+| The original needs at least one "yes" | `409` |
+| Only yes -> no is possible, never a new yes | `422 REVOCATION_GRANTS_NEW_CONSENT` |
+| At least one answer must change | `422 REVOCATION_CHANGES_NOTHING` |
+| Required modules may be withdrawn (the consent then has "no" for them) | - |
+| The form version of the original is used, even when a newer one is active | - |
+| A finished Widerruf can be withdrawn further (chain); only the newest consent can be revoked | - |
+
+**What the new consent contains.** The complete current answers: withdrawn modules `NO`, the rest unchanged. The statement text is fixed in the
+code (`RevocationText`, mirrored in `frontend/src/revocation.js`); its SHA-256 is printed in the PDF footer. **Have the wording checked by your data
+protection officer.**
+
+**Delivery.** The Widerruf is queued like any consent but is only sent after the withdrawn consent was delivered (so the order at the target is right).
+
+* Target `gics`: the new consent (date = time of the patient signature, modules withdrawn = declined) is a new consent version in gICS.
+* Target `fhir`: the new `Consent` and its `DocumentReference` are PUT, then the **old** `Consent` is PUT again with `status=inactive`.
+
+**Not verified.** The FHIR validation of a consent in which *everything* is declined (it may show as "Fehler - Prüfung nötig"), and the delivery of a Widerruf to a real
+gICS or FHIR server, were not tried by the author; test this with your own systems. The Java side was only run with stand-ins for Spring/HAPI.
 
 ## Electronic seal and PDF
 
@@ -536,6 +574,7 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `POST` | `/admin/users/{id}/password`, `/unlock` | Set a start password (user must change it) / unlock (Admin). |
 | `GET` | `/admin/audit?from=&to=&actor=&action=&outcome=&limit=&offset=` | Audit log, newest first (Admin, Auditor). `action` may end with `*`. |
 | `GET` | `/form-versions` | Active form versions. |
+| `POST` | `/consents/{id}/revocation` | Start a Widerruf session for a complete consent (Staff). `201` like `POST /sessions`; `409` see [Revocation](#revocation-widerruf). |
 | `POST` | `/form-versions` | Upload and check template + profile (multipart). |
 | `POST` | `/form-versions/{id}/retire` | Retire a version. |
 | `GET` | `/admin/form-versions` | All versions (draft, active, retired) with policies and validity. |
@@ -670,6 +709,8 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | Patient search says "did not answer in time" | The channel needs longer than `hl7.timeout-seconds`, or it does not send an answer back (response must be sent by the channel, not only an ACK). |
 | Patient search finds nobody, but the patient exists | The channel returns other field positions. Look at the raw message in the Mirth dashboard; adjust `hl7.case-number-field` and `hl7.identifier-type`, or the channel transformer (see docs/patient-lookup-interface.md). |
 | Umlauts in names are wrong | `hl7.charset` and the character set of the channel differ (`UTF-8` vs `ISO-8859-15`). |
+| Widerruf start: `409 ... already has a withdrawal` | A Widerruf session exists for this consent (maybe expired and unused). Cancel it under **Offene Sitzungen**, then start again. |
+| Widerruf consent is **Fehler - Prüfung nötig** after withdrawing everything | The FHIR validation may reject a consent with only declined modules. See the messages on the detail page and the server log; please report the text. |
 | Data gone after restart | `econsent.storage` is `memory` (default). Use `postgres`, see [Storage](#storage-memory-or-postgresql). |
 | Start fails: "The database cannot be reached" | PostgreSQL is not running, or `econsent.db.url`, user or `ECONSENT_DB_PASSWORD` is wrong. Start it with `docker compose up -d` and check `docker compose ps`. |
 | Start fails: "The database migration failed" | The schema was changed by hand or a migration file was edited. Migrations are never edited after they ran; restore a backup or use a new empty database. |
@@ -686,7 +727,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 * The gICS delivery uses SOAP and was tested against a gICS in Docker. gICS refuses a second identical consent ("already exists"); that answer counts as delivered.
 * Delivery secrets belong in environment variables.
 * The patient lookup speaks HL7 v2 (QBP^Q22 over MLLP) only and was not tried against a real engine; FHIR `Patient` search, IHE PIX and a direct KIS connection are not built. A gICS pre-check (is there already a consent?) is not built either.
-* Revocation (Widerruf), legal representatives, interpreters and minors are not modelled.
+* Revocation is built as a new consent with changed answers (see [Revocation](#revocation-widerruf)); a partial restart of a withdrawn consent, legal representatives, interpreters and minors are not modelled.
 * Two site-specific placeholders of the MII text (biobank details) are still blank.
 * The legal level of the signature is a *simple* electronic signature on a tablet plus an institutional seal. Whether this is
   enough for your study must be confirmed with your data protection officer and ethics committee.
