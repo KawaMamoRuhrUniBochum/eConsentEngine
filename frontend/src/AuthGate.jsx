@@ -21,8 +21,9 @@ export default function AuthGate({ api, children, makeOidc = createOidc }) {
       setState({ status: 'in', user, notice: '', error: null });
     } catch (e) {
       if (e?.kind === 'unauthenticated') {
+        const had = oidcRef.current?.hasSession();
         oidcRef.current?.forget();
-        setState({ status: 'out', user: null, notice: '', error: null });
+        setState({ status: 'out', user: null, notice: had ? 'Keycloak hat Sie angemeldet, aber das Backend hat das Token abgelehnt. Die Ursache steht im Backend-Log ("Keycloak token refused").' : '', error: null });
       } else setState({ status: 'error', user: null, notice: '', error: e });
     }
   }, [api]);

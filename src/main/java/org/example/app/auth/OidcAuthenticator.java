@@ -33,7 +33,7 @@ public class OidcAuthenticator {
         try {
             c = validator.validate(bearer);
         } catch (JwtException e) {
-            LOG.fine("Token refused: " + e.getMessage());
+            LOG.warning("Keycloak token refused: " + e.getMessage());
             return Optional.empty();
         }
         Set<Role> roles = rolesOf(c);
