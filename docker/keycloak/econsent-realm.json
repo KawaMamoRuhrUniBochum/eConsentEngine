@@ -36,7 +36,7 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5173/*"
       },
-      "defaultClientScopes": ["web-origins", "profile", "roles", "email"]
+      "defaultClientScopes": ["basic", "web-origins", "profile", "roles", "email"]
     }
   ],
   "users": [
