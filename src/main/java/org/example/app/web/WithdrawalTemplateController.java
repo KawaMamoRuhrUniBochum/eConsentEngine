@@ -1,6 +1,5 @@
 package org.example.app.web;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.example.app.service.WithdrawalTemplateService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -24,10 +23,13 @@ public class WithdrawalTemplateController {
     @GetMapping
     public List<WithdrawalTemplateService.Info> list() { return templates.list(); }
 
-    /** The body is the exchange format file as exported from gICS. */
+    /**
+     * The body is the exchange format file as exported from gICS. It is taken as text (not as a Jackson tree): Spring Boot 4 reads
+     * JSON bodies with Jackson 3, and the template parser is the one that reports a file that is not valid JSON.
+     */
     @PutMapping("/{slot}")
-    public WithdrawalTemplateService.Info put(@PathVariable("slot") String slot, @RequestBody JsonNode file) {
-        return templates.put(slot, file.toString());
+    public WithdrawalTemplateService.Info put(@PathVariable("slot") String slot, @RequestBody String file) {
+        return templates.put(slot, file);
     }
 
     @DeleteMapping("/{slot}")
