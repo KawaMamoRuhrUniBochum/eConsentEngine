@@ -142,6 +142,7 @@ The menu shows only what the signed-in role may use (see [Login, roles and audit
 2. The patient answers and signs, the tablet is handed back.
 3. The doctor or informing person countersigns immediately on the same tablet **or later**
    (**Einwilligungen**, filter "Wartet auf Gegenzeichnung").
+   The patient's name field on the signing page is already filled with the name staff entered (or the lookup found); the patient checks it and may change it.
 4. The PDF is created automatically when the countersignature is saved. Print it or hand it out from the detail page.
 
 ### States of a consent

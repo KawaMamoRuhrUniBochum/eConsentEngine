@@ -29,7 +29,9 @@ public class SessionController {
         FormDefinition f = sessions.getForm(id);
         Dtos.RevocationDto rev = sessions.revocationInfo(sessions.getSession(id))
                 .map(r -> new Dtos.RevocationDto(r.originalConsentId(), r.originalSignedAt(), r.acceptedModuleKeys())).orElse(null);
-        return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks(), rev);
+        // the name entered by staff (or found in the hospital system) is offered as the signer name, so the patient need not type it
+        String name = sessions.getSession(id).getPatientName();
+        return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks(), rev, name == null || name.isBlank() ? null : name.trim());
     }
 
     /** 201 when stored, 200 when the same idempotency key was submitted before. */

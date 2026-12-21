@@ -88,6 +88,7 @@ export default function PatientFlow({ sessionId, api }) {
     try {
       const f = await api.getForm(sessionId);
       setForm(f);
+      setName((n) => (n && n.trim() ? n : f.patientName ?? ''));
       setAnswers(sanitizeDraft(f.blocks, memory.loadDraft()));
       setPhase(f.revocation ? 'revocation' : 'welcome');
     } catch (e) {
@@ -294,6 +295,7 @@ export default function PatientFlow({ sessionId, api }) {
           {submitError.items?.length > 0 && <ul>{submitError.items.map((m, i) => <li key={i}>{m}</li>)}</ul>}
         </div>
       )}
+      {form.patientName && name === form.patientName && <p className="muted" data-testid="name-prefilled">Ihr Name wurde von der Aufnahme übernommen. Bitte prüfen Sie ihn; Sie können ihn ändern.</p>}
       {!ready && !submitting && <p className="muted" aria-live="polite">{!nameOk ? 'Bitte tragen Sie Ihren Namen ein.' : 'Bitte unterschreiben Sie im Feld.'}</p>}
       <div className="actions">
         <button type="button" className="btn" onClick={() => setPhase('review')} disabled={submitting}>{t.back}</button>

@@ -92,6 +92,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       return { ...b, titleHtml: fill(b.titleHtml), textHtml };
     });
     const out = { sessionId: s.id, templateKey: FORM.templateKey, headerHtml: FORM.headerHtml, titleHtml: FORM.titleHtml, blocks };
+    if (s.patientName) out.patientName = s.patientName;
     if (s.revokesConsentId) {
       const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
       out.revocation = { originalConsentId: s.revokesConsentId, originalSignedAt: orig?.signedAt ?? null, acceptedModuleKeys: acceptedKeysOf(orig) };

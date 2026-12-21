@@ -24,9 +24,12 @@ public final class Dtos {
 
     /** What the tablet renders. The blocks come in display order. */
     public record SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml,
-                          List<FormBlock> blocks, RevocationDto revocation) {
+                          List<FormBlock> blocks, RevocationDto revocation, String patientName) {
         public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks) {
-            this(sessionId, templateKey, headerHtml, titleHtml, blocks, null);
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, null, null);
+        }
+        public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks, RevocationDto revocation) {
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, revocation, null);
         }
     }
 

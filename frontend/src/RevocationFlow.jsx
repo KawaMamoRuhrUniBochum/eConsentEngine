@@ -45,7 +45,7 @@ export default function RevocationFlow({ sessionId, api, form }) {
   const options = useMemo(() => withdrawable(form.blocks, rev.acceptedModuleKeys), [form, rev]);
   const [picked, setPicked] = useState([]);
   const [phase, setPhase] = useState('choose'); // choose | sign | done
-  const [name, setName] = useState(() => memory.getName());
+  const [name, setName] = useState(() => memory.getName() || form.patientName || '');
   const [signed, setSigned] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -129,6 +129,7 @@ export default function RevocationFlow({ sessionId, api, form }) {
         <span>Ihr Name</span>
         <input type="text" value={name} autoComplete="off" autoCapitalize="words" spellCheck="false" onChange={(e) => setName(e.target.value)} disabled={busy} data-testid="revoke-name" />
       </label>
+      {form.patientName && name === form.patientName && <p className="muted" data-testid="name-prefilled">Ihr Name wurde von der Aufnahme übernommen. Bitte prüfen Sie ihn; Sie können ihn ändern.</p>}
       <p className="muted">Datum: {new Date().toLocaleDateString('de-DE')}</p>
       <SignaturePad ref={padRef} onChange={setSigned} disabled={busy} label="Unterschriftenfeld" />
       <div className="actions tight">
