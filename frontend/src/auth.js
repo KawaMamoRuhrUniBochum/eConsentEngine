@@ -25,6 +25,7 @@ export const ROUTE_ROLES = {
   adminVersion: ['ADMIN'],
   adminDelivery: ['ADMIN'],
   adminValidity: ['ADMIN'],
+  adminWithdrawal: ['ADMIN'],
   adminUsers: ['ADMIN'],
   audit: ['ADMIN', 'AUDITOR'],
   account: ALL,

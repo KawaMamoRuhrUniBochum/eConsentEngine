@@ -55,10 +55,13 @@ public final class GicsSoapTarget extends HttpTargetSupport {
 
     private final Settings s;
     private final Pattern alreadyExists;
-    private volatile Revocation revocation;
+    private volatile java.util.function.Supplier<Revocation> revocation = () -> null;
 
     /** Enables the gICS withdrawal; without it a Widerruf is refused with a clear message (it is not sent as a normal consent). */
-    public GicsSoapTarget withRevocation(Revocation r) { this.revocation = r; return this; }
+    public GicsSoapTarget withRevocation(Revocation r) { this.revocation = () -> r; return this; }
+
+    /** Like {@link #withRevocation} but asked at every Widerruf, so templates uploaded later are used without a restart (null = none). */
+    public GicsSoapTarget withRevocationSource(java.util.function.Supplier<Revocation> source) { this.revocation = source; return this; }
 
     public GicsSoapTarget(String baseUrl, HttpClient client, HttpAuth auth, Duration timeout, Settings settings) {
         super(baseUrl, client, auth, timeout);
@@ -98,9 +101,9 @@ public final class GicsSoapTarget extends HttpTargetSupport {
     }
 
     private String deliverRevocation(DeliveryPayload p) throws DeliveryException {
-        Revocation r = revocation;
+        Revocation r = revocation.get();
         if (r == null) throw new DeliveryException("This consent is a Widerruf, but no gICS withdrawal template is configured "
-                + "(econsent.delivery.gics.revocation.partial-template-file / full-template-file)", false);
+                + "(upload them under Administration, gICS-Widerruf, or set econsent.delivery.gics.revocation.partial-template-file / full-template-file)", false);
         boolean all = p.answers().values().stream().noneMatch(Boolean::booleanValue);
         WithdrawalTemplate wt = all && r.full() != null ? r.full() : r.partial();
         if (wt == null) throw new DeliveryException("No gICS withdrawal template is configured for a " + (all ? "complete" : "partial") + " Widerruf", false);

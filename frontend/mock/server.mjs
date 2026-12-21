@@ -70,6 +70,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
   adminInfo.set('fv-1', { templateSha256: 'a'.repeat(64), profileSha256: 'b'.repeat(64), activatedAt: versions[0].createdAt, createdFrom: null,
     policies: [{ code: '2.16.840.1.113883.3.1937.777.24.5.3.2', display: 'IDAT erheben', modules: ['PATDAT erheben'], durationYears: 30, inclusiveEndDay: true, source: 'CATALOG' }] });
   let nextVersion = 1;
+  const withdrawalTemplates = new Map();
   const sessions = new Map(); // id -> {formVersionId, patientRef, institutionName, expiresAt, consent, dropped}
   const log = { submissions: [], starts: [], countersigns: [] };
 
@@ -208,6 +209,31 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     let m;
     const find = (id) => versions.find((v) => v.id === id);
     if (req.method === 'GET' && path === '/admin/form-versions') return send(res, 200, [...versions].reverse().map(adminDto));
+    // ---- gICS withdrawal templates: slots PARTIAL and FULL; a file may carry "mockUncovered": [policy keys] to simulate a coverage gap
+    const wtInfo = (slot) => {
+      const w = withdrawalTemplates.get(slot);
+      if (!w) return { slot, uploaded: false, templateKey: null, moduleCount: 0, withdrawalModuleCount: 0, sha256: null, uploadedAt: null, uncovered: [] };
+      return { slot, uploaded: true, templateKey: w.key, moduleCount: w.moduleCount, withdrawalModuleCount: w.withPolicies, sha256: w.sha256, uploadedAt: w.uploadedAt,
+        uncovered: slot === 'PARTIAL' && w.uncovered.length ? [{ formVersionId: 'fv-1', templateKey: FORM.templateKey, policies: w.uncovered }] : [] };
+    };
+    if (req.method === 'GET' && path === '/admin/gics-withdrawal-templates') return send(res, 200, ['PARTIAL', 'FULL'].map(wtInfo));
+    if ((m = /^\/admin\/gics-withdrawal-templates\/([A-Za-z]+)$/.exec(path))) {
+      const slot = m[1].toUpperCase();
+      if (slot !== 'PARTIAL' && slot !== 'FULL') return problem(res, 404, 'Not Found', 'Unknown withdrawal template slot: ' + m[1]);
+      if (req.method === 'DELETE') {
+        if (!withdrawalTemplates.delete(slot)) return problem(res, 404, 'Not Found', 'No withdrawal template in slot ' + slot);
+        return send(res, 204);
+      }
+      if (req.method === 'PUT') {
+        const t = (body?.templatesConsentTemplate ?? []).find((x) => x.type === 'REVOCATION');
+        if (!t) return problem(res, 422, 'Unprocessable', 'x', [{ stage: 'template', message: 'the uploaded file has no template of type REVOCATION' }]);
+        const mods = body.modulesConsentModule ?? [];
+        const withPol = (t.modulesAssignedConsentModule ?? []).filter((r) => mods.some((mm) => `${mm.domainName};${mm.name};${mm.version}` === r.moduleKey && (mm.policiesAssignedConsentPolicy ?? []).length)).length;
+        withdrawalTemplates.set(slot, { key: `${t.domainName};${t.Name ?? t.name};${t.version}`, moduleCount: (t.modulesAssignedConsentModule ?? []).length, withPolicies: withPol,
+          sha256: sha256(JSON.stringify(body)), uploadedAt: new Date().toISOString(), uncovered: body.mockUncovered ?? [] });
+        return send(res, 200, wtInfo(slot));
+      }
+    }
     if ((m = /^\/admin\/form-versions\/([^/]+)$/.exec(path))) {
       const v = find(decodeURIComponent(m[1]));
       if (!v) return problem(res, 404, 'Not Found', 'Form version not found: ' + m[1]);

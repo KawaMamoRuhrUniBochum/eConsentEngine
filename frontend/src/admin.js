@@ -126,3 +126,21 @@ export function nextStep(r, maxAttempts) {
   if (r.status === 'FAILED') return 'Wartet auf Sie: Fehler beheben, dann „Erneut senden“';
   return r.attempts === 0 ? 'Wird gleich gesendet' : `Versuch ${r.attempts + 1} von ${maxAttempts}`;
 }
+
+/** Reads a gICS exchange format file chosen for the withdrawal templates. @throws Error with a message for the user */
+export function parseTemplateFile(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Die Datei ist keine gültige JSON-Datei.'); }
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.templatesConsentTemplate)) {
+    throw new Error('Das ist keine Austauschformat-Datei aus gICS (es fehlt „templatesConsentTemplate“).');
+  }
+  if (!data.templatesConsentTemplate.some((t) => t?.type === 'REVOCATION')) {
+    throw new Error('Die Datei enthält keine Vorlage vom Typ REVOCATION (Widerruf).');
+  }
+  return data;
+}
+
+export const WITHDRAWAL_SLOTS = [
+  { slot: 'PARTIAL', title: 'Teilwiderruf', help: 'Wird verwendet, wenn die Patientin / der Patient nur einzelne Bereiche widerruft.' },
+  { slot: 'FULL', title: 'Vollständiger Widerruf', help: 'Wird verwendet, wenn alles widerrufen wird. Ohne diese Vorlage wird auch dann die Vorlage für den Teilwiderruf genutzt.' },
+];

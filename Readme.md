@@ -562,7 +562,8 @@ send one test consent and check it in the gICS web interface before relying on i
 gICS keeps consents and withdrawals apart (dashboard: "10 consents, 2 withdrawals"). So a Widerruf is sent as a consent of a **withdrawal template**:
 
 1. Import the MII withdrawal templates into gICS (partial and complete; the version must be a plain `major.minor` number such as `1.1`) and export them again as exchange format files, or use the original files.
-2. Name the files in `application.yml`:
+2. **Upload both files in the app:** *Administration -> gICS-Widerruf* (role Admin). Each file is checked (it must contain a withdrawal template of type `REVOCATION`) and stored in the database, so they survive a restart and need no path on the server. The page lists the template key, the number of modules and a **coverage check**: policies of active forms that no module of the partial template covers are shown in red, because a Widerruf for them could not be sent to gICS. A newly uploaded file is used from the next Widerruf on, no restart needed.
+3. Alternatively (or as a fallback) name the files in `application.yml`; an uploaded template wins over the file of the same kind:
 
 ```yaml
 econsent:
@@ -617,6 +618,8 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `GET` | `/admin/delivery` | Target, counts and one record per complete consent. |
 | `POST` | `/admin/delivery/{consentId}/retry` | Send a failed delivery again. |
 | `POST` | `/admin/delivery/test` | Test the connection to the target (always `200` with `ok` and a message). |
+| `GET` | `/admin/gics-withdrawal-templates` | The two withdrawal template slots (`PARTIAL`, `FULL`) with key, module counts, checksum, upload time and uncovered policies (Admin). |
+| `PUT`, `DELETE` | `/admin/gics-withdrawal-templates/{slot}` | Upload (body = the exchange format file) / delete a withdrawal template (Admin). `422` with the reason if it is not a withdrawal template. |
 | `GET`, `PUT`, `DELETE` | `/admin/policy-validity` | Catalog of validity per policy code (`DELETE ?code=`). |
 | `GET`, `POST` | `/admin/policy-validity/export`, `/import` | Rules file in the format of `policy-validity-rules.json`. |
 | `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`). |
@@ -740,7 +743,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | Umlauts in names are wrong | `hl7.charset` and the character set of the channel differ (`UTF-8` vs `ISO-8859-15`). |
 | Widerruf start: `409 ... already has a withdrawal` | A Widerruf session exists for this consent (maybe expired and unused). Cancel it under **Offene Sitzungen**, then start again. |
 | Widerruf consent is **Fehler - Prüfung nötig** after withdrawing everything | The FHIR validation may reject a consent with only declined modules. See the messages on the detail page and the server log; please report the text. |
-| Zustellung of a Widerruf: "no gICS withdrawal template is configured" | Set `econsent.delivery.gics.revocation.partial-template-file` (and `full-template-file`), see [Widerruf in gICS](#widerruf-in-gics). |
+| Zustellung of a Widerruf: "no gICS withdrawal template is configured" | Upload the templates under *Administration -> gICS-Widerruf* (or set `econsent.delivery.gics.revocation.partial-template-file` / `full-template-file`), see [Widerruf in gICS](#widerruf-in-gics). |
 | Zustellung of a Widerruf: "No module of the gICS withdrawal template ... covers the withdrawn policies" | The withdrawal template has no module with the policies of the withdrawn question. Check the policy keys in the template files. |
 | Zustellung of a Widerruf: "refused to invalidate" | The quality type in `revocation.invalidate-qc-type` does not exist in the gICS domain, or the old consent is not found (template, signer id or signing time differ). The withdrawal itself is already stored; use "Erneut senden". |
 | Data gone after restart | `econsent.storage` is `memory` (default). Use `postgres`, see [Storage](#storage-memory-or-postgresql). |

@@ -15,6 +15,7 @@ export function routeOf(hash) {
   m = /^#\/admin\/versions\/([^/?#]+)\/?$/.exec(h);
   if (m) return { name: 'adminVersion', id: decodeURIComponent(m[1]) };
   if (/^#\/admin\/validity\/?$/.test(h)) return { name: 'adminValidity' };
+  if (/^#\/admin\/withdrawal\/?$/.test(h)) return { name: 'adminWithdrawal' };
   if (/^#\/admin\/delivery\/?$/.test(h)) return { name: 'adminDelivery' };
   if (/^#\/admin\/users\/?$/.test(h)) return { name: 'adminUsers' };
   if (/^#\/audit\/?(\?.*)?$/.test(h)) return { name: 'audit' };

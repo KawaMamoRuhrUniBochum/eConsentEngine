@@ -15,12 +15,14 @@ import org.example.app.store.InMemoryFormVersionStore;
 import org.example.app.store.InMemoryPdfStore;
 import org.example.app.store.InMemoryPolicyCatalogStore;
 import org.example.app.store.InMemorySessionStore;
+import org.example.app.store.InMemoryWithdrawalTemplateStore;
 import org.example.app.store.jdbc.Db;
 import org.example.app.store.jdbc.JdbcConsentStore;
 import org.example.app.store.jdbc.JdbcFormVersionStore;
 import org.example.app.store.jdbc.JdbcPdfStore;
 import org.example.app.store.jdbc.JdbcPolicyCatalogStore;
 import org.example.app.store.jdbc.JdbcSessionStore;
+import org.example.app.store.jdbc.JdbcWithdrawalTemplateStore;
 import org.flywaydb.core.Flyway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,7 +54,7 @@ public class StorageConfig {
                 logger.info("Storage: memory. All data is lost when the application stops (econsent.storage=postgres keeps it).");
                 yield new Stores("memory", new InMemoryFormVersionStore(), new InMemorySessionStore(), new InMemoryConsentStore(),
                         new InMemoryPdfStore(), new InMemoryPolicyCatalogStore(), new InMemoryDeliveryStore(),
-                        new InMemoryUserStore(), new InMemoryAuthSessionStore(), new InMemoryAuditStore(), null);
+                        new InMemoryUserStore(), new InMemoryAuthSessionStore(), new InMemoryAuditStore(), new InMemoryWithdrawalTemplateStore(), null);
             }
             case "postgres" -> postgres(url, username, password, poolSize, migrate);
             default -> throw new IllegalStateException("econsent.storage must be memory or postgres, got: " + storage);
@@ -89,6 +91,6 @@ public class StorageConfig {
         Db db = new Db(ds);
         return new Stores("postgres", new JdbcFormVersionStore(db), new JdbcSessionStore(db), new JdbcConsentStore(db),
                 new JdbcPdfStore(db), new JdbcPolicyCatalogStore(db), new JdbcDeliveryStore(db),
-                new JdbcUserStore(db), new JdbcAuthSessionStore(db), new JdbcAuditStore(db), ds);
+                new JdbcUserStore(db), new JdbcAuthSessionStore(db), new JdbcAuditStore(db), new JdbcWithdrawalTemplateStore(db), ds);
     }
 }

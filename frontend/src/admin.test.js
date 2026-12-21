@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, createApi } from './api.js';
 import {
   buildValidityRequest, canActivate, describeAdminError, describeValidity, missingRows, parseRulesFile, rowProblem,
-  sourceInfo, toEditRows, versionStatusInfo, deliveryStatusInfo, nextStep, targetLabel,
+  sourceInfo, toEditRows, versionStatusInfo, deliveryStatusInfo, nextStep, targetLabel, parseTemplateFile,
 } from './admin.js';
 import { routeOf } from './staff.js';
 
@@ -139,5 +139,29 @@ describe('delivery', () => {
     const api = createApi('http://h', async (url, init) => { calls.push(`${init.method} ${url}`); return { ok: true, status: 200, text: async () => '{"ok":true}' }; });
     await api.getDelivery(); await api.retryDelivery('c 1'); await api.testDelivery();
     expect(calls).toEqual(['GET http://h/admin/delivery', 'POST http://h/admin/delivery/c%201/retry', 'POST http://h/admin/delivery/test']);
+  });
+});
+
+describe('gICS withdrawal templates', () => {
+  it('route and file check', () => {
+    expect(routeOf('#/admin/withdrawal')).toEqual({ name: 'adminWithdrawal' });
+    const ok = { templatesConsentTemplate: [{ type: 'REVOCATION', name: 'W', version: '1.1' }] };
+    expect(parseTemplateFile(JSON.stringify(ok))).toEqual(ok);
+    expect(() => parseTemplateFile('nonsense')).toThrow(/JSON/);
+    expect(() => parseTemplateFile('[]')).toThrow(/Austauschformat/);
+    expect(() => parseTemplateFile('{"templatesConsentTemplate":[{"type":"CONSENT"}]}')).toThrow(/REVOCATION/);
+  });
+
+  it('api calls', async () => {
+    const calls = [];
+    const api = createApi('http://h', async (url, init) => { calls.push(`${init.method} ${url} ${init.body ?? ''}`); return { ok: true, status: 200, text: async () => '[]' }; });
+    await api.listWithdrawalTemplates();
+    await api.putWithdrawalTemplate('PARTIAL', { a: 1 });
+    await api.deleteWithdrawalTemplate('FULL');
+    expect(calls).toEqual([
+      'GET http://h/admin/gics-withdrawal-templates ',
+      'PUT http://h/admin/gics-withdrawal-templates/PARTIAL {"a":1}',
+      'DELETE http://h/admin/gics-withdrawal-templates/FULL ',
+    ]);
   });
 });

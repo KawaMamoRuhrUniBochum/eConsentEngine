@@ -14,6 +14,7 @@ import org.example.app.service.FormVersionService;
 import org.example.app.service.PopulatorFormRuntime;
 import org.example.app.service.SessionService;
 import org.example.app.service.PolicyCatalogService;
+import org.example.app.service.WithdrawalTemplateService;
 import org.example.consent.populator.PolicyPeriodLoader;
 import org.example.app.store.*;
 import org.example.consent.submission.SubmissionMapper;
@@ -52,6 +53,14 @@ public class AppConfig {
 
     @Bean
     PolicyCatalogStore policyCatalogStore(Stores stores) { return stores.catalog(); }
+
+    @Bean
+    WithdrawalTemplateStore withdrawalTemplateStore(Stores stores) { return stores.withdrawalTemplates(); }
+
+    @Bean
+    WithdrawalTemplateService withdrawalTemplateService(WithdrawalTemplateStore store, FormVersionStore formVersions, Clock clock) {
+        return new WithdrawalTemplateService(store, formVersions, clock);
+    }
 
     /** The catalog starts with the bundled policy-validity-rules.json. From then on the admin maintains it. */
     @Bean
@@ -124,7 +133,7 @@ public class AppConfig {
      * that names the property, so a typo cannot silently switch delivery off.
      */
     @Bean(initMethod = "start", destroyMethod = "stop")
-    DeliveryService deliveryService(DeliveryStore store, ConsentStore consents, SessionStore sessions, FormVersionStore formVersions,
+    DeliveryService deliveryService(WithdrawalTemplateService withdrawalTemplates, DeliveryStore store, ConsentStore consents, SessionStore sessions, FormVersionStore formVersions,
                                     ConsentPdfService pdfs, DeliveryConfig config, Clock clock,
                                     @Value("${econsent.delivery.target:none}") String kind,
                                     @Value("${econsent.delivery.timeout-seconds:60}") long timeoutSeconds,
@@ -165,7 +174,7 @@ public class AppConfig {
                     case "gics" -> new GicsSoapTarget(gicsUrl, http, auth, timeout,
                             new GicsSoapTarget.Settings(servicePath, signerIdType, stripPrefix, signingPlace, templateType, qcType, qcInspector,
                                     textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT), alreadyExists))
-                            .withRevocation(gicsRevocation(partialFile, fullFile, invalidate, invalidateQcType));
+                            .withRevocationSource(gicsRevocation(withdrawalTemplates, partialFile, fullFile, invalidate, invalidateQcType));
                     default -> throw new IllegalArgumentException("econsent.delivery.target must be none, fhir or gics, got: " + kind);
                 };
             } catch (IllegalArgumentException e) {
@@ -176,15 +185,24 @@ public class AppConfig {
     }
 
     /** The gICS withdrawal templates, read from their exchange format files; null when none is configured. */
-    private static GicsSoapTarget.Revocation gicsRevocation(String partialFile, String fullFile, String invalidate, String qcType) {
-        if ((partialFile == null || partialFile.isBlank()) && (fullFile == null || fullFile.isBlank())) return null;
+    private static java.util.function.Supplier<GicsSoapTarget.Revocation> gicsRevocation(WithdrawalTemplateService uploaded, String partialFile,
+                                                                                         String fullFile, String invalidate, String qcType) {
+        WithdrawalTemplate filePartial;
+        WithdrawalTemplate fileFull;
         try {
-            WithdrawalTemplate partial = partialFile == null || partialFile.isBlank() ? null : WithdrawalTemplate.load(java.nio.file.Path.of(partialFile.trim()));
-            WithdrawalTemplate full = fullFile == null || fullFile.isBlank() ? null : WithdrawalTemplate.load(java.nio.file.Path.of(fullFile.trim()));
-            return new GicsSoapTarget.Revocation(partial, full, invalidate == null ? "full" : invalidate.trim().toLowerCase(java.util.Locale.ROOT), qcType);
+            filePartial = partialFile == null || partialFile.isBlank() ? null : WithdrawalTemplate.load(java.nio.file.Path.of(partialFile.trim()));
+            fileFull = fullFile == null || fullFile.isBlank() ? null : WithdrawalTemplate.load(java.nio.file.Path.of(fullFile.trim()));
         } catch (java.io.IOException e) {
             throw new IllegalArgumentException("econsent.delivery.gics.revocation: a template file cannot be read: " + e.getMessage());
         }
+        String mode = invalidate == null ? "full" : invalidate.trim().toLowerCase(java.util.Locale.ROOT);
+        new GicsSoapTarget.Revocation(null, null, mode, qcType); // checks the two settings at start
+        // an uploaded template wins over the file of the same kind
+        return () -> {
+            WithdrawalTemplate partial = uploaded.template("PARTIAL").orElse(filePartial);
+            WithdrawalTemplate full = uploaded.template("FULL").orElse(fileFull);
+            return partial == null && full == null ? null : new GicsSoapTarget.Revocation(partial, full, mode, qcType);
+        };
     }
 
     private static Supplier<String> uuids() { return () -> UUID.randomUUID().toString(); }

@@ -5,6 +5,7 @@ import AdminAudit from './AdminAudit.jsx';
 import AdminUsers from './AdminUsers.jsx';
 import AdminDelivery from './AdminDelivery.jsx';
 import AdminCatalog from './AdminCatalog.jsx';
+import AdminWithdrawal from './AdminWithdrawal.jsx';
 import AdminVersion from './AdminVersion.jsx';
 import AdminVersions from './AdminVersions.jsx';
 import AuthGate, { Account, useAuth } from './AuthGate.jsx';
@@ -44,6 +45,7 @@ function Page({ route }) {
     case 'adminVersion': return <AdminVersion key={route.id} api={api} id={route.id} />;
     case 'adminDelivery': return <AdminDelivery api={api} />;
     case 'adminValidity': return <AdminCatalog api={api} />;
+    case 'adminWithdrawal': return <AdminWithdrawal api={api} />;
     case 'adminUsers': return <AdminUsers api={api} />;
     case 'audit': return <AdminAudit api={api} />;
     case 'account': return <Account api={api} />;

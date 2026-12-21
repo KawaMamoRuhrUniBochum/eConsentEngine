@@ -38,6 +38,7 @@ export function AdminNav({ current }) {
     { href: '#/admin', name: 'forms', label: 'Formulare' },
     { href: '#/admin/validity', name: 'validity', label: 'Gültigkeiten (Katalog)' },
     { href: '#/admin/delivery', name: 'delivery', label: 'Zustellung' },
+    { href: '#/admin/withdrawal', name: 'withdrawal', label: 'gICS-Widerruf' },
     { href: '#/admin/users', name: 'users', label: 'Benutzer' },
   ].filter((i) => !(i.name === 'users' && auth?.user.mode === 'oidc')); // with Keycloak the users are managed there
   return (

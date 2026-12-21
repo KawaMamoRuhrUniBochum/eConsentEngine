@@ -75,6 +75,9 @@ public final class AccessRules {
         roles("DELETE", "/admin/form-versions/{id}", "form.draft.delete", "form", ADMIN);
         roles("POST", "/admin/form-versions/{id}/retire", "form.retire", "form", ADMIN);
         roles("POST", "/admin/form-versions/{id}/reactivate", "form.reactivate", "form", ADMIN);
+        roles("GET", "/admin/gics-withdrawal-templates", "withdrawal.template.view", "withdrawal-template", ADMIN);
+        roles("PUT", "/admin/gics-withdrawal-templates/{slot}", "withdrawal.template.upload", "withdrawal-template", ADMIN);
+        roles("DELETE", "/admin/gics-withdrawal-templates/{slot}", "withdrawal.template.delete", "withdrawal-template", ADMIN);
         roles("GET", "/admin/policy-validity", "policy.view", "policy", ADMIN);
         roles("PUT", "/admin/policy-validity", "policy.update", "policy", ADMIN);
         roles("DELETE", "/admin/policy-validity", "policy.delete", "policy", ADMIN);
@@ -100,7 +103,7 @@ public final class AccessRules {
         String[] s = split(path);
         // /consents/<id>..., /sessions/<id>..., /admin/users/<id>..., /admin/form-versions/<id>...
         if (s.length >= 2 && (s[0].equals("consents") || s[0].equals("sessions") || s[0].equals("form-versions"))) return s[1];
-        if (s.length >= 3 && s[0].equals("admin") && (s[1].equals("users") || s[1].equals("form-versions") || s[1].equals("delivery"))) {
+        if (s.length >= 3 && s[0].equals("admin") && (s[1].equals("users") || s[1].equals("form-versions") || s[1].equals("delivery") || s[1].equals("gics-withdrawal-templates"))) {
             return s[2].equals("test") ? null : s[2];
         }
         return null;
