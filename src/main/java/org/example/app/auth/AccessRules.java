@@ -73,6 +73,7 @@ public final class AccessRules {
         roles("POST", "/admin/form-versions/{id}/copy", "form.copy", "form", ADMIN);
         roles("PUT", "/admin/form-versions/{id}/validity", "form.validity.update", "form", ADMIN);
         roles("PUT", "/admin/form-versions/{id}/age-range", "form.agerange.update", "form", ADMIN);
+        roles("PUT", "/admin/form-versions/{id}/signer-role", "form.signerrole.update", "form", ADMIN);
         roles("POST", "/admin/form-versions/{id}/activate", "form.activate", "form", ADMIN);
         roles("DELETE", "/admin/form-versions/{id}", "form.draft.delete", "form", ADMIN);
         roles("POST", "/admin/form-versions/{id}/retire", "form.retire", "form", ADMIN);

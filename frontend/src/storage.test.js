@@ -74,4 +74,14 @@ describe('session memory', () => {
     store.setItem('econsent.draft.s1', '{not json');
     expect(createSessionMemory('s1', store).loadDraft()).toEqual({});
   });
+
+  it('keeps the name of a second legal representative apart from the first', () => {
+    const store = new Map();
+    const fake = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    const m = createSessionMemory('g1', fake);
+    m.setName('Erika Muster'); m.setName2('Hans Muster');
+    expect(createSessionMemory('g1', fake).getName()).toBe('Erika Muster');
+    expect(createSessionMemory('g1', fake).getName2()).toBe('Hans Muster');
+    expect(createSessionMemory('g2', fake).getName2()).toBe('');
+  });
 });

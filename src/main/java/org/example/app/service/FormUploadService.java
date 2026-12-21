@@ -186,6 +186,10 @@ public class FormUploadService {
             draft.setAgeRange(src.getMinAgeYears(), src.getMaxAgeYears()); // the age range is copied too
             formVersions.update(draft);
         }
+        if (src.isGuardianForm()) {
+            draft.setSignerRole(src.getSignerRole()); // who signs is copied too
+            formVersions.update(draft);
+        }
         return new DraftResult(draft, List.of());
     }
 

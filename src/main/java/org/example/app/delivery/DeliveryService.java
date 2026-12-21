@@ -243,12 +243,20 @@ public class DeliveryService {
         if (revoked != null && revoked.getSubmission() != null) {
             revoked.getSubmission().getAnswers().forEach((k, a) -> { if (a == Answer.YES && !Boolean.TRUE.equals(answers.get(k))) withdrawn.add(k); });
         }
+        // a form signed by legal representatives: the signatures are theirs (parent_1, parent_2), the patient did not sign
+        java.util.List<DeliveryPayload.GuardianSignature> guardians = new java.util.ArrayList<>();
+        if (s.getGuardianCount() != null) {
+            SignaturePayload g1 = ps, g2 = c.getSubmission().getSecondSignature();
+            if (g1 != null) guardians.add(new DeliveryPayload.GuardianSignature(1, g1.getSignerName(), g1.getImageBase64(), c.getSignedAt()));
+            if (g2 != null) guardians.add(new DeliveryPayload.GuardianSignature(2, g2.getSignerName(), g2.getImageBase64(), c.getSignedAt()));
+            ps = null;
+        }
         return new DeliveryPayload(c.getId(), v.getTemplateKey(), s.getPatientRef(), s.getPatientName(), s.getInstitutionName(),
                 c.getConsentJson(), c.getSignedAt(), answers,
                 ps == null ? null : ps.getImageBase64(), ps == null ? null : ps.getSignerName(),
                 cs.getSignerName(), cs.getFunction(), cs.getSignedAt(), Base64.getEncoder().encodeToString(cs.getImageData()),
                 pdf.getBytes(), pdf.getSha256(), pdf.isSealed(),
                 TemplateModules.of(v.getTemplateJson(), v.getTemplateKey()), revokesId, revokedJson,
-                revoked == null ? null : revoked.getSignedAt(), withdrawn, TemplateModules.policiesByModule(v.getTemplateJson()));
+                revoked == null ? null : revoked.getSignedAt(), withdrawn, TemplateModules.policiesByModule(v.getTemplateJson()), guardians);
     }
 }

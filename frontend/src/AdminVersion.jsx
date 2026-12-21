@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AdminNav, Chip, ErrorPanel, PageTitle } from './Common.jsx';
 import Html from './Html.jsx';
-import { buildValidityRequest, canActivate, readAgeRange, describeAdminError, describeValidity, missingRows, rowProblem, sourceInfo, toEditRows, versionStatusInfo } from './admin.js';
+import { buildValidityRequest, canActivate, readAgeRange, SIGNER_ROLES, describeAdminError, describeValidity, missingRows, rowProblem, sourceInfo, toEditRows, versionStatusInfo } from './admin.js';
 import { formatDateTime } from './staff.js';
 import { useLoad } from './useLoad.js';
 
@@ -18,6 +18,7 @@ export default function AdminVersion({ api, id }) {
   const [preview, setPreview] = useState(null);
   const [ageEdit, setAgeEdit] = useState(null); // {min, max} as typed, null: not edited
   const [ageSaved, setAgeSaved] = useState(false);
+  const [roleSaved, setRoleSaved] = useState(false);
 
   useEffect(() => { if (v && !dirty) setRows(toEditRows(v.policies)); }, [v, dirty]);
 
@@ -62,6 +63,12 @@ export default function AdminVersion({ api, id }) {
     await reload(true);
   });
 
+  const saveRole = (role) => guard(async () => {
+    await api.adminSetSignerRole(id, role);
+    setRoleSaved(true);
+    await reload(true);
+  });
+
   const showPreview = () => guard(async () => setPreview(await api.adminPreview(id)));
 
   if (error) return <main className="page wide staffpage"><PageTitle>Formularversion</PageTitle><ErrorPanel info={describeAdminError(error)} onRetry={() => reload()} /></main>;
@@ -101,6 +108,19 @@ export default function AdminVersion({ api, id }) {
             </div>
           );
         })()}
+      </section>
+
+      <section aria-labelledby="role-h" className="panel" data-testid="signer-role">
+        <h2 id="role-h">Wer unterschreibt?</h2>
+        <p className="muted">Bei „Sorgeberechtigte“ wählt das Personal beim Start, ob eine oder beide sorgeberechtigte Personen unterschreiben. Die Unterschriften gehen als
+          Sorgeberechtigte in die PDF-Datei und nach gICS (parent_1, parent_2). Die Angabe ist in jedem Zustand änderbar und gilt für neue Sitzungen.</p>
+        {SIGNER_ROLES.map((r) => (
+          <label key={r.value} className="choice">
+            <input type="radio" name="role" value={r.value} checked={(v.signerRole ?? 'PATIENT') === r.value} disabled={busy}
+              onChange={() => { setRoleSaved(false); saveRole(r.value); }} data-testid={`role-${r.value}`} /> {r.label}
+          </label>
+        ))}
+        {roleSaved && <span role="status" data-testid="role-saved">Gespeichert.</span>}
       </section>
 
       <section aria-labelledby="val-h">

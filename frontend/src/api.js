@@ -166,17 +166,20 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
     adminListVersions: async () => (await request('GET', '/admin/form-versions')).data ?? [],
     adminGetVersion: async (id) => (await request('GET', `/admin/form-versions/${encodeURIComponent(id)}`)).data,
     /** Step 1: upload as a draft. Resolves with {version, warnings}. */
-    adminCreateDraft: async (template, profile, templateKey, ageRange = {}) => {
+    adminCreateDraft: async (template, profile, templateKey, ageRange = {}, signerRole = 'PATIENT') => {
       const form = new FormData();
       form.append('template', template);
       form.append('profile', profile);
       if (templateKey) form.append('templateKey', templateKey);
       if (ageRange.minAgeYears != null) form.append('minAgeYears', String(ageRange.minAgeYears));
       if (ageRange.maxAgeYears != null) form.append('maxAgeYears', String(ageRange.maxAgeYears));
+      if (signerRole && signerRole !== 'PATIENT') form.append('signerRole', signerRole);
       return (await request('POST', '/admin/form-drafts', form)).data;
     },
     /** The age range a form is meant for; both limits optional (null). Allowed in every status. */
     adminSetAgeRange: async (id, minAgeYears, maxAgeYears) => (await request('PUT', `/admin/form-versions/${encodeURIComponent(id)}/age-range`, { minAgeYears, maxAgeYears })).data,
+    /** Who signs the form: 'PATIENT' or 'GUARDIAN' (legal representatives of a minor). Allowed in every status. */
+    adminSetSignerRole: async (id, signerRole) => (await request('PUT', `/admin/form-versions/${encodeURIComponent(id)}/signer-role`, { signerRole })).data,
     adminCopy: async (id) => (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/copy`)).data,
     /** body: {rules: [{code, durationYears, inclusiveEndDay}]} */
     adminSetValidity: async (id, body) => (await request('PUT', `/admin/form-versions/${encodeURIComponent(id)}/validity`, body)).data,

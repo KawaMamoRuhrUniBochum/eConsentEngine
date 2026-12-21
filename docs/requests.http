@@ -35,6 +35,9 @@ GET http://localhost:8080/form-versions
 
 > {% client.global.set("formVersionId", response.body[0].id); %}
 
+### 2a. (only for a form whose signer role is GUARDIAN) the session needs "guardianCount": 1 or 2, and the tablet submission
+###     then carries "secondSignature" when it is 2. Set the role with: PUT /admin/form-versions/{id}/signer-role {"signerRole":"GUARDIAN"}
+
 ### 2. Staff start a session for a patient
 POST http://localhost:8080/sessions
 X-CSRF-Token: {{csrf}}

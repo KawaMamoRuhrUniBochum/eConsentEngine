@@ -107,6 +107,13 @@ public class JdbcConsentStore implements ConsentStore {
                 so.put("format", sig.getFormat());
                 so.put("imageBase64", sig.getImageBase64());
             }
+            SignaturePayload second = s.getSecondSignature();
+            if (second != null) {
+                ObjectNode so = o.putObject("secondSignature");
+                so.put("signerName", second.getSignerName());
+                so.put("format", second.getFormat());
+                so.put("imageBase64", second.getImageBase64());
+            }
         }
         return o.toString();
     }
@@ -127,6 +134,14 @@ public class JdbcConsentStore implements ConsentStore {
             sig.setFormat(text(so, "format"));
             sig.setImageBase64(text(so, "imageBase64"));
             s.setSignature(sig);
+        }
+        if (o.hasNonNull("secondSignature")) {
+            JsonNode so = o.get("secondSignature");
+            SignaturePayload sig = new SignaturePayload();
+            sig.setSignerName(text(so, "signerName"));
+            sig.setFormat(text(so, "format"));
+            sig.setImageBase64(text(so, "imageBase64"));
+            s.setSecondSignature(sig);
         }
         return s;
     }

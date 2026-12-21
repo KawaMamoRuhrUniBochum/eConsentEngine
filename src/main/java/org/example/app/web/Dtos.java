@@ -12,18 +12,26 @@ import java.util.List;
 public final class Dtos {
     private Dtos() { }
 
-    public record FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt, Integer minAgeYears, Integer maxAgeYears) {
-        public FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt) { this(id, templateKey, status, createdAt, null, null); }
+    /** signerRole: PATIENT or GUARDIAN (legal representatives sign). */
+    public record FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt, Integer minAgeYears, Integer maxAgeYears,
+                                 String signerRole) {
+        public FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt, Integer minAgeYears, Integer maxAgeYears) {
+            this(id, templateKey, status, createdAt, minAgeYears, maxAgeYears, "PATIENT");
+        }
+        public FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt) { this(id, templateKey, status, createdAt, null, null, "PATIENT"); }
     }
 
     public record UploadResultDto(FormVersionDto version, int blocks, int questions,
                                   java.util.List<String> dryRuns, java.util.List<String> warnings) { }
 
-    /** patientBirthDate: ISO date (1980-02-29) or null. */
+    /** patientBirthDate: ISO date (1980-02-29) or null. guardianCount: 1 or 2, required for a form signed by legal representatives, else null. */
     public record StartSessionRequest(String formVersionId, String patientRef, String organizationRef,
-                               String patientName, String institutionName, String patientBirthDate) {
+                               String patientName, String institutionName, String patientBirthDate, Integer guardianCount) {
+        public StartSessionRequest(String formVersionId, String patientRef, String organizationRef, String patientName, String institutionName, String patientBirthDate) {
+            this(formVersionId, patientRef, organizationRef, patientName, institutionName, patientBirthDate, null);
+        }
         public StartSessionRequest(String formVersionId, String patientRef, String organizationRef, String patientName, String institutionName) {
-            this(formVersionId, patientRef, organizationRef, patientName, institutionName, null);
+            this(formVersionId, patientRef, organizationRef, patientName, institutionName, null, null);
         }
     }
 
@@ -31,7 +39,12 @@ public final class Dtos {
 
     /** What the tablet renders. The blocks come in display order. */
     public record SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml,
-                          List<FormBlock> blocks, RevocationDto revocation, String patientName, String patientBirthDate) {
+                          List<FormBlock> blocks, RevocationDto revocation, String patientName, String patientBirthDate,
+                          String signerRole, Integer guardianCount) {
+        public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks,
+                              RevocationDto revocation, String patientName, String patientBirthDate) {
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, revocation, patientName, patientBirthDate, "PATIENT", null);
+        }
         public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks) {
             this(sessionId, templateKey, headerHtml, titleHtml, blocks, null, null, null);
         }
@@ -62,10 +75,15 @@ public final class Dtos {
     /** Everything needed to show and print the signed consent. */
     public record ConsentDocumentDto(ConsentSummaryDto consent, List<String> messages, String textHash,
                                      String narrativeHtml, SignatureDto patientSignature,
-                                     SignatureDto countersignature, String revocationHtml) {
+                                     SignatureDto countersignature, String revocationHtml,
+                                     SignatureDto secondSignature, Integer guardianCount) {
+        public ConsentDocumentDto(ConsentSummaryDto consent, List<String> messages, String textHash, String narrativeHtml,
+                                  SignatureDto patientSignature, SignatureDto countersignature, String revocationHtml) {
+            this(consent, messages, textHash, narrativeHtml, patientSignature, countersignature, revocationHtml, null, null);
+        }
         public ConsentDocumentDto(ConsentSummaryDto consent, List<String> messages, String textHash, String narrativeHtml,
                                   SignatureDto patientSignature, SignatureDto countersignature) {
-            this(consent, messages, textHash, narrativeHtml, patientSignature, countersignature, null);
+            this(consent, messages, textHash, narrativeHtml, patientSignature, countersignature, null, null, null);
         }
     }
 
@@ -91,10 +109,13 @@ public final class Dtos {
     public record AdminFormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt,
                                       Instant activatedAt, String createdFrom, String templateSha256, String profileSha256,
                                       List<PolicyValidityDto> policies, int missingCount, boolean readyToActivate,
-                                      boolean legacyRules, Integer minAgeYears, Integer maxAgeYears) { }
+                                      boolean legacyRules, Integer minAgeYears, Integer maxAgeYears, String signerRole) { }
 
     /** Both limits optional (null = no limit), whole years, inclusive. */
     public record AgeRangeRequest(Integer minAgeYears, Integer maxAgeYears) { }
+
+    /** PATIENT or GUARDIAN. */
+    public record SignerRoleRequest(String signerRole) { }
 
     public record AdminDraftDto(AdminFormVersionDto version, List<String> warnings) { }
 

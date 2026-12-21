@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, createApi } from './api.js';
+import { SIGNER_ROLES, isGuardianForm } from './admin.js';
 import {
   buildValidityRequest, canActivate, describeAdminError, describeValidity, missingRows, parseRulesFile, rowProblem,
   sourceInfo, toEditRows, versionStatusInfo, deliveryStatusInfo, nextStep, targetLabel, parseTemplateFile,
@@ -163,5 +164,15 @@ describe('gICS withdrawal templates', () => {
       'PUT http://h/admin/gics-withdrawal-templates/PARTIAL {"a":1}',
       'DELETE http://h/admin/gics-withdrawal-templates/FULL ',
     ]);
+  });
+});
+
+describe('who signs', () => {
+  it('offers patient and guardian; only GUARDIAN counts as a guardian form', () => {
+    expect(SIGNER_ROLES.map((r) => r.value)).toEqual(['PATIENT', 'GUARDIAN']);
+    expect(isGuardianForm({ signerRole: 'GUARDIAN' })).toBe(true);
+    expect(isGuardianForm({ signerRole: 'PATIENT' })).toBe(false);
+    expect(isGuardianForm({})).toBe(false);
+    expect(isGuardianForm(null)).toBe(false);
   });
 });

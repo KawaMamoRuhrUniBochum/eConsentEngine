@@ -19,7 +19,7 @@ as proof of what was signed.
 3. [Quick start](#quick-start)
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
-   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect); [patient lookup](#patient-lookup-in-the-hospital-system-hl7-v2-via-mirth-connect--nexus-is); [pre-check](#pre-check-is-there-already-a-consent); [Widerruf](#revocation-widerruf))
+   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect); [patient lookup](#patient-lookup-in-the-hospital-system-hl7-v2-via-mirth-connect--nexus-is); [pre-check](#pre-check-is-there-already-a-consent); [Widerruf](#revocation-widerruf); [legal representatives](#forms-signed-by-legal-representatives-parents-children-and-youths))
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
@@ -151,6 +151,18 @@ The menu shows only what the signed-in role may use (see [Login, roles and audit
 * **Age range of a form (optional).** When a template and profile are uploaded (and later on the version page, in every status) the admin can enter "ab" and "bis" in whole years, for example 7 to 11, 12 to 17, ab 18. Either limit may be empty (= no limit); the ranges of different forms may overlap (a form for parents may cover 0 to 17). A copy of a version keeps the range. It is advice only: staff see the range in the form list and are warned when the person's age does not fit; nothing is blocked and the consent itself is not changed.
 * **Birth date.** Staff can type it ("Geburtsdatum", TT.MM.JJJJ) or take it from the patient lookup. It is stored with the session (`consent_session.patient_birth_date`, migration V5), shown on the tablet confirmation and used to calculate the age. It is optional. Like the name it can be read by anyone who has the tablet link (`GET /sessions/{id}/form`); do not hand the link around.
 * The first version only uses it for the confirmation and the age note; it is not sent to gICS or FHIR.
+
+### Forms signed by legal representatives (parents, children and youths)
+
+For a child or a youth there are separate forms (for example "Patienteneinwilligung MII (MJ 7-11)", "(MJ 12-17)" and "(Eltern/Sorgeberechtigte)"). They are uploaded like any other form. **Staff choose the right form** by age and custody (the age range of a form helps, see above); the system does not choose for them. Each form is its own consent with its own session: the parents' consent, the child's assent and the youth's consent are delivered separately. If the parents and the child disagree, that is solved before the application is used; the application only records what each of them signed. A child's form that is skipped is simply not started.
+
+* **Who signs is a setting of the form version** ("Wer unterschreibt?"): *Patient* (default) or *Sorgeberechtigte*. It is set when the form is uploaded and can be changed on the version page in every status (it applies to new sessions). A gICS template does not say who signs (that is part of the gICS domain), so it is entered explicitly. A copy of a version keeps it.
+* **At the start of a session for such a form** staff see a message and must choose, with no preselection, whether **one** or **both** sorgeberechtigte persons sign. If both have custody, both must sign; if only one has, only that one. Staff decide this and are responsible for it; the system cannot check custody. The number is stored with the session (`consent_session.guardian_count`, migration V6).
+* **There is no "will sign later".** The tablet asks for exactly the chosen number of names and signatures at once; the server refuses a submission with a missing second signature, the same name twice, or a second signature when only one is expected. If not everybody is present, staff do not start the session.
+* **On the tablet** the first screen asks "Geht es um diese Person?" (name and birth date of the child), then the form is shown and signed as "Name der/des Sorgeberechtigten" (1 or 2 fields with signature pads). The name of the child is never filled in as the name of a signer.
+* **Where the signatures go.** The signatures are stored with the submission. The PDF has the sections "Sorgeberechtigte/r" (or "Sorgeberechtigte/r 1" and "2") instead of "Patientin / Patient" and a line saying who signed for the person. The detail page of the consent shows the same. gICS receives them as `<signature type="parent_1">` and `parent_2` with the identifier `parent_N_full_name`, the signature image and the signing date and place; the patient signature fields are left out because the patient did not sign. The FHIR `Consent` resource itself does not carry signatures in this version (see Known limits), so a FHIR server receives the Consent and the PDF as before.
+* **gICS must know these signer types.** The domain needs the signature types `parent_1` (with the identifier `parent_1_full_name`) and `parent_2` (identifier `parent_2_full_name`), and a signature group that accepts them. The position of the `signature` elements in the request (after `qualityControl`, before `templateType`) follows the answer of `getConsent` in the handbook; it was **not yet tried against a real gICS**. Import one test consent first (see the delivery section).
+* **A Widerruf of such a consent** is signed by the same number of sorgeberechtigten persons.
 
 ### States of a consent
 
@@ -637,7 +649,8 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `POST` | `/form-versions` | Upload and check template + profile (multipart). |
 | `POST` | `/form-versions/{id}/retire` | Retire a version. |
 | `GET` | `/admin/form-versions` | All versions (draft, active, retired) with policies and validity. |
-| `POST` | `/admin/form-drafts` | Upload template + profile as a draft (multipart; optional `minAgeYears`, `maxAgeYears`). Lists policies, marks missing validity. |
+| `POST` | `/admin/form-drafts` | Upload template + profile as a draft (multipart; optional `minAgeYears`, `maxAgeYears`, `signerRole`). Lists policies, marks missing validity. |
+| `PUT` | `/admin/form-versions/{id}/signer-role` | Who signs the form, `{signerRole: "PATIENT" or "GUARDIAN"}` (Admin, every status). `400` for another value. |
 | `PUT` | `/admin/form-versions/{id}/age-range` | Age range of a form in whole years, `{minAgeYears, maxAgeYears}`, either may be null (Admin, every status). `400` when from > to or outside 0 to 120. |
 | `PUT` | `/admin/form-versions/{id}/validity` | Enter validity (`rules`: code, durationYears, inclusiveEndDay) on a draft. |
 | `POST` | `/admin/form-versions/{id}/activate` | Check with the engine and activate (`retireOthers`, `rememberInCatalog`). `422` while a validity is missing. |
@@ -652,7 +665,7 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `PUT`, `DELETE` | `/admin/gics-withdrawal-templates/{slot}` | Upload (body = the exchange format file) / delete a withdrawal template (Admin). `422` with the reason if it is not a withdrawal template. |
 | `GET`, `PUT`, `DELETE` | `/admin/policy-validity` | Catalog of validity per policy code (`DELETE ?code=`). |
 | `GET`, `POST` | `/admin/policy-validity/export`, `/import` | Rules file in the format of `policy-validity-rules.json`. |
-| `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`, optional `patientBirthDate` as `1980-02-29`). |
+| `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`, optional `patientBirthDate` as `1980-02-29`; `guardianCount` 1 or 2, required for a form whose signer role is `GUARDIAN` and refused for any other form). The submission of the tablet may carry `secondSignature` (same shape as `signature`), required exactly when `guardianCount` is 2. |
 | `GET` | `/sessions` | All sessions, newest first, with state `OPEN`, `EXPIRED`, `SUBMITTED`, `CANCELLED`. |
 | `GET` | `/sessions/{id}/form` | The form for the tablet (text blocks and questions, institution filled in). |
 | `POST` | `/sessions/{id}/submission` | The patient's answers and signature with an idempotency key. `201`, or `200` for a replay, or `422` with every problem. |
@@ -792,7 +805,8 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 * The gICS delivery uses SOAP and was tested against a gICS in Docker. gICS refuses a second identical consent ("already exists"); that answer counts as delivered.
 * Delivery secrets belong in environment variables.
 * The patient lookup speaks HL7 v2 (QBP^Q22 over MLLP) only and was not tried against a real engine; FHIR `Patient` search, IHE PIX and a direct KIS connection are not built. The pre-check (is there already a consent?) is advice only; it relies on the policy states of gICS; a withdrawal made in a template whose modules have no policies cannot be seen.
-* Revocation is built as a new consent with changed answers (see [Revocation](#revocation-widerruf)); a partial restart of a withdrawn consent, legal representatives, interpreters and minors are not modelled.
+* Revocation is built as a new consent with changed answers (see [Revocation](#revocation-widerruf)); a partial restart of a withdrawn consent and interpreters are not modelled.
+* Legal representatives: who has custody is decided by staff and never checked; there is no hint at the 18th birthday (when the youth must sign alone); the signatures of the sorgeberechtigten are not part of the FHIR `Consent` resource, and the gICS request for them was not tried against a real gICS. A child's form that staff skip leaves no record (a reason can be added if needed).
 * Two site-specific placeholders of the MII text (biobank details) are still blank.
 * The legal level of the signature is a *simple* electronic signature on a tablet plus an institutional seal. Whether this is
   enough for your study must be confirmed with your data protection officer and ethics committee.

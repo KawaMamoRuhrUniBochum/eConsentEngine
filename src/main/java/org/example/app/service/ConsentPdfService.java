@@ -116,6 +116,8 @@ public class ConsentPdfService {
         header.add("Patient/in: " + nz(s.getPatientName()) + (isBlank(s.getPatientName()) ? "" : "  ·  ") + s.getPatientRef());
         header.add("Einrichtung: " + nz(s.getInstitutionName()));
         header.add("Formular: " + version.getTemplateKey());
+        if (s.getGuardianCount() != null)
+            header.add("Einwilligung durch " + (s.getGuardianCount() == 2 ? "beide Sorgeberechtigte" : "eine sorgeberechtigte Person") + " für die oben genannte Person");
         header.add("Einwilligung Nr. " + c.getId());
 
         List<PdfDocumentModel.AnswerLine> answers = new ArrayList<>();
@@ -131,9 +133,16 @@ public class ConsentPdfService {
 
         List<PdfDocumentModel.SignatureSection> sigs = new ArrayList<>();
         SignaturePayload ps = c.getSubmission() != null ? c.getSubmission().getSignature() : null;
+        SignaturePayload ps2 = c.getSubmission() != null ? c.getSubmission().getSecondSignature() : null;
+        boolean guardians = s.getGuardianCount() != null;
         if (ps != null) {
-            sigs.add(new PdfDocumentModel.SignatureSection("Patientin / Patient", nz(ps.getSignerName()), null,
+            String title = !guardians ? "Patientin / Patient" : s.getGuardianCount() == 2 ? "Sorgeberechtigte/r 1" : "Sorgeberechtigte/r";
+            sigs.add(new PdfDocumentModel.SignatureSection(title, nz(ps.getSignerName()), null,
                     when(c.getSignedAt()), decode(ps.getImageBase64()), "Unterschrift im Format " + nz(ps.getFormat()) + " nicht darstellbar"));
+        }
+        if (ps2 != null && guardians) {
+            sigs.add(new PdfDocumentModel.SignatureSection("Sorgeberechtigte/r 2", nz(ps2.getSignerName()), null,
+                    when(c.getSignedAt()), decode(ps2.getImageBase64()), "Unterschrift im Format " + nz(ps2.getFormat()) + " nicht darstellbar"));
         }
         Countersignature cs = c.getCountersignature();
         if (cs != null) {

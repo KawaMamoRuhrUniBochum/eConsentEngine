@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageYears, buildQuery, describeAgeNote, describeAgeRange, describeConsentStatus, fitsAge, fullName, germanDate, parseBirthDate } from './patients.js';
+import { GUARDIAN_NOTICE, ageYears, buildQuery, describeAgeNote, describeAgeRange, describeConsentStatus, fitsAge, fullName, germanDate, parseBirthDate } from './patients.js';
 
 describe('patient search helpers', () => {
   it('reads German and ISO birth dates and refuses impossible ones', () => {
@@ -96,5 +96,14 @@ describe('age', () => {
     expect(describeAgeNote({ minAgeYears: 18 }, 9).text).toMatch(/9 Jahre alt.*ab 18 Jahren/);
     expect(describeAgeNote({ minAgeYears: 18 }, 40)).toEqual({ tone: 'muted', text: 'Alter: 40 Jahre.' });
     expect(describeAgeNote({ minAgeYears: 18 }, null)).toBeNull();
+  });
+});
+
+describe('guardian notice', () => {
+  it('tells staff both custodians must sign, that they decide, and that signing later does not exist', () => {
+    const text = GUARDIAN_NOTICE.join(' ');
+    expect(text).toMatch(/beide Eltern/);
+    expect(text).toMatch(/Sie entscheiden/);
+    expect(text).toMatch(/Nachträgliches Unterschreiben gibt es nicht/);
   });
 });

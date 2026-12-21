@@ -69,6 +69,21 @@ describe('buildSubmission', () => {
       signedAt: '2026-12-16T10:00:00.000Z',
     });
   });
+
+  it('sends the second legal representative as secondSignature, only when given', () => {
+    const base = { blocks, answers: { Q1: 'YES', Q2: 'NO', Q3: 'YES' }, signerName: 'Erika Muster', signatureBase64: 'AQID', signedAt: 't', idempotencyKey: 'k' };
+    expect('secondSignature' in buildSubmission(base)).toBe(false);
+    const two = buildSubmission({ ...base, second: { signerName: ' Hans Muster ', signatureBase64: 'BAUG' } });
+    expect(two.secondSignature).toEqual({ signerName: 'Hans Muster', format: 'image/png', imageBase64: 'BAUG' });
+    expect(two.signature.signerName).toBe('Erika Muster');
+  });
+
+  it('knows the problems of the second signature', () => {
+    for (const code of ['SECOND_SIGNATURE_MISSING', 'SECOND_SIGNATURE_NOT_EXPECTED', 'SIGNERS_NOT_DIFFERENT']) {
+      expect(describeProblem({ code })).not.toMatch(/unbekannt|undefined/i);
+      expect(describeProblem({ code }).length).toBeGreaterThan(10);
+    }
+  });
 });
 
 describe('text helpers', () => {

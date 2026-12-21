@@ -62,7 +62,12 @@ public class ConsentController {
                         Base64.getEncoder().encodeToString(cs.getImageData()), cs.getSignedAt());
         String revocationHtml = v.session() != null && v.session().isRevocation()
                 ? pdfs.revocationStatement(id).map(org.example.app.service.RevocationText.Statement::html).orElse(null) : null;
-        return new Dtos.ConsentDocumentDto(summary(v), c.getMessages(), c.getTextHash(), c.getNarrativeHtml(), patient, counter, revocationHtml);
+        SignaturePayload p2 = c.getSubmission() == null ? null : c.getSubmission().getSecondSignature();
+        Dtos.SignatureDto second = p2 == null ? null
+                : new Dtos.SignatureDto(p2.getSignerName(), null, p2.getFormat(), p2.getImageBase64(), c.getSignedAt());
+        Integer guardians = v.session() == null ? null : v.session().getGuardianCount();
+        return new Dtos.ConsentDocumentDto(summary(v), c.getMessages(), c.getTextHash(), c.getNarrativeHtml(), patient, counter, revocationHtml,
+                second, guardians);
     }
 
     /** The informing person signs. 201 when stored, 200 when the same idempotency key was used before. */

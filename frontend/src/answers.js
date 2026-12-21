@@ -58,13 +58,15 @@ export function excerpt(html, max = 140) {
 }
 
 /** The body for POST /sessions/{id}/submission. */
-export function buildSubmission({ blocks, answers, signerName, signatureBase64, signedAt, idempotencyKey }) {
+export function buildSubmission({ blocks, answers, signerName, signatureBase64, signedAt, idempotencyKey, second }) {
   const onlyQuestions = {};
   for (const q of questionsOf(blocks)) onlyQuestions[q.moduleKey] = answers[q.moduleKey];
   return {
     idempotencyKey,
     answers: onlyQuestions,
     signature: { signerName: signerName.trim(), format: 'image/png', imageBase64: signatureBase64 },
+    // the second legal representative, only when two sign
+    ...(second ? { secondSignature: { signerName: second.signerName.trim(), format: 'image/png', imageBase64: second.signatureBase64 } } : {}),
     signedAt,
   };
 }
@@ -77,6 +79,9 @@ const PROBLEM_TEXT = {
   MANDATORY_DECLINED: 'Eine erforderliche Einwilligung wurde abgelehnt.',
   SIGNATURE_MISSING: 'Die Unterschrift fehlt.',
   SIGNER_NAME_MISSING: 'Der Name fehlt.',
+  SECOND_SIGNATURE_MISSING: 'Die Unterschrift der zweiten sorgeberechtigten Person fehlt.',
+  SECOND_SIGNATURE_NOT_EXPECTED: 'Es wurde eine zweite Unterschrift gesendet, die nicht erwartet wird. Bitte Personal rufen.',
+  SIGNERS_NOT_DIFFERENT: 'Die beiden Sorgeberechtigten müssen verschiedene Personen sein.',
   SIGNATURE_FORMAT_MISSING: 'Das Unterschriftsformat fehlt.',
   SIGNATURE_IMAGE_INVALID: 'Die Unterschrift konnte nicht gelesen werden. Bitte unterschreiben Sie erneut.',
   SIGNED_AT_MISSING: 'Das Datum der Unterschrift fehlt.',

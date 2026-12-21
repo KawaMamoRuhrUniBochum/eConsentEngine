@@ -77,6 +77,16 @@ public class SubmissionMapper {
         }
 
         byte[] image = checkSignature(submission.getSignature(), problems);
+        boolean two = session != null && Integer.valueOf(2).equals(session.getGuardianCount());
+        if (two) {
+            checkSignature(submission.getSecondSignature(), problems, true);
+            SignaturePayload a = submission.getSignature(), b = submission.getSecondSignature();
+            if (a != null && b != null && !isBlank(a.getSignerName()) && !isBlank(b.getSignerName())
+                    && a.getSignerName().trim().equalsIgnoreCase(b.getSignerName().trim()))
+                problems.add(new SubmissionProblem(Code.SIGNERS_NOT_DIFFERENT, null, "Both legal representatives have the same name"));
+        } else if (submission.getSecondSignature() != null) {
+            problems.add(new SubmissionProblem(Code.SECOND_SIGNATURE_NOT_EXPECTED, null, "This session expects only one signature"));
+        }
         checkSignedAt(submission.getSignedAt(), problems);
 
         if (!problems.isEmpty()) throw new SubmissionRejectedException(problems);
@@ -110,9 +120,12 @@ public class SubmissionMapper {
         return request;
     }
 
-    private byte[] checkSignature(SignaturePayload sp, List<SubmissionProblem> problems) {
+    private byte[] checkSignature(SignaturePayload sp, List<SubmissionProblem> problems) { return checkSignature(sp, problems, false); }
+
+    private byte[] checkSignature(SignaturePayload sp, List<SubmissionProblem> problems, boolean second) {
         if (sp == null) {
-            problems.add(new SubmissionProblem(Code.SIGNATURE_MISSING, null, "No signature"));
+            problems.add(second ? new SubmissionProblem(Code.SECOND_SIGNATURE_MISSING, null, "The second legal representative has not signed")
+                    : new SubmissionProblem(Code.SIGNATURE_MISSING, null, "No signature"));
             return null;
         }
         if (isBlank(sp.getSignerName()))

@@ -151,7 +151,14 @@ export default function ConsentDetail({ api, id }) {
           ? <Html html={doc.narrativeHtml} className="narrative" />
           : <p className="muted">Der unterschriebene Text ist für diese Einwilligung nicht gespeichert.</p>}
         <section className="sigrow">
-          <SignatureBox title="Patientin / Patient" sig={doc.patientSignature} who="patient" />
+          {doc.guardianCount
+            ? (
+              <>
+                <SignatureBox title={doc.guardianCount === 2 ? 'Sorgeberechtigte/r 1' : 'Sorgeberechtigte/r'} sig={doc.patientSignature} who="patient" />
+                {doc.guardianCount === 2 && <SignatureBox title="Sorgeberechtigte/r 2" sig={doc.secondSignature} who="patient2" />}
+              </>
+            )
+            : <SignatureBox title="Patientin / Patient" sig={doc.patientSignature} who="patient" />}
           <SignatureBox title="Aufklärende Person" sig={doc.countersignature} who="counter" />
         </section>
       </article>

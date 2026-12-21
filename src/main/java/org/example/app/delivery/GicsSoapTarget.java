@@ -205,8 +205,11 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         }
         x.append("</moduleStates>");
         x.append("<patientSignatureIsFromGuardian>false</patientSignatureIsFromGuardian>");
-        x.append("<patientSigningDate>").append(p.signedAt()).append("</patientSigningDate>");
-        if (!place.isBlank()) x.append("<patientSigningPlace>").append(esc(place)).append("</patientSigningPlace>");
+        boolean byGuardians = !p.guardians().isEmpty();
+        if (!byGuardians) { // with legal representatives the dates and places go with their signature elements
+            x.append("<patientSigningDate>").append(p.signedAt()).append("</patientSigningDate>");
+            if (!place.isBlank()) x.append("<patientSigningPlace>").append(esc(place)).append("</patientSigningPlace>");
+        }
         boolean physicianAllowed = !"REVOCATION".equals(templateType); // gICS withdrawal templates take the participant's signature only
         if (p.countersignerName() != null && physicianAllowed) {
             String doctor = p.countersignerName() + (p.countersignerFunction() == null || p.countersignerFunction().isBlank() ? "" : ", " + p.countersignerFunction());
@@ -219,6 +222,17 @@ public final class GicsSoapTarget extends HttpTargetSupport {
                     .append("</comment><date>").append(p.countersignedAt() != null ? p.countersignedAt() : p.signedAt())
                     .append("</date><inspector>").append(esc(s.qualityControlInspector())).append("</inspector><type>")
                     .append(esc(s.qualityControlType())).append("</type></qualityControl>");
+        }
+        // legal representatives: gICS signature types parent_1 / parent_2, the full name is the identifier parent_N_full_name
+        // (position: after qualityControl, before templateType, as in the answer of getConsent, listing 7.4)
+        for (DeliveryPayload.GuardianSignature g : p.guardians()) {
+            x.append("<signature type=\"parent_").append(g.number()).append("\"><identifier id=\"parent_").append(g.number())
+                    .append("_full_name\" value=\"").append(esc(g.name() == null ? "" : g.name().trim())).append("\"/>");
+            if (g.signatureBase64() != null && !g.signatureBase64().isBlank())
+                x.append("<signatureBase64>").append(esc(g.signatureBase64().trim())).append("</signatureBase64>");
+            x.append("<signingDate>").append(g.signedAt() == null ? p.signedAt() : g.signedAt()).append("</signingDate>");
+            if (!place.isBlank()) x.append("<signingPlace>").append(esc(place)).append("</signingPlace>");
+            x.append("</signature>");
         }
         x.append("<templateType>").append(esc(templateType)).append("</templateType>");
         x.append("<updateDate>").append(p.signedAt()).append("</updateDate><validFromDate>").append(p.signedAt()).append("</validFromDate>");

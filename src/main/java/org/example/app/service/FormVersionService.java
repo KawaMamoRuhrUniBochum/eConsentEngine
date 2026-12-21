@@ -1,6 +1,7 @@
 package org.example.app.service;
 
 import org.example.app.domain.FormVersion;
+import org.example.app.domain.SignerRole;
 import org.example.app.domain.FormVersionStatus;
 import org.example.app.store.FormVersionStore;
 
@@ -72,6 +73,14 @@ public class FormVersionService {
     public FormVersion setAgeRange(String id, Integer min, Integer max) {
         FormVersion v = get(id);
         v.setAgeRange(min, max);
+        store.save(v);
+        return v;
+    }
+
+    /** Sets who signs the form. Allowed in every status like the age range: it only changes how the next sessions ask for signatures. */
+    public FormVersion setSignerRole(String id, SignerRole role) {
+        FormVersion v = get(id);
+        v.setSignerRole(role);
         store.save(v);
         return v;
     }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AdminNav, Chip, ErrorPanel, PageTitle } from './Common.jsx';
-import { describeAdminError, versionStatusInfo, readAgeRange } from './admin.js';
+import { describeAdminError, versionStatusInfo, readAgeRange, SIGNER_ROLES } from './admin.js';
 import { formatDateTime, hashShort } from './staff.js';
 import { useLoad } from './useLoad.js';
 
@@ -12,6 +12,7 @@ export default function AdminVersions({ api }) {
   const [templateKey, setTemplateKey] = useState('');
   const [minAge, setMinAge] = useState('');
   const [maxAge, setMaxAge] = useState('');
+  const [signerRole, setSignerRole] = useState('PATIENT');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
   const [note, setNote] = useState('');
@@ -23,7 +24,7 @@ export default function AdminVersions({ api }) {
     const age = readAgeRange(minAge, maxAge);
     if (age.problem) { setFailure({ text: age.problem }); setBusy(false); return; }
     try {
-      const r = await api.adminCreateDraft(template, profile, templateKey.trim() || undefined, { minAgeYears: age.min, maxAgeYears: age.max });
+      const r = await api.adminCreateDraft(template, profile, templateKey.trim() || undefined, { minAgeYears: age.min, maxAgeYears: age.max }, signerRole);
       location.hash = `#/admin/versions/${encodeURIComponent(r.version.id)}`;
     } catch (err) {
       setFailure(describeAdminError(err));
@@ -61,6 +62,16 @@ export default function AdminVersions({ api }) {
             <label>bis <input type="text" inputMode="numeric" size="4" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} placeholder="z. B. 11" data-testid="up-max-age" /></label>
             <p className="muted">Leer lassen heißt: keine Grenze (Erwachsene: ab 18, kein „bis“). Das Personal sieht den Bereich bei der Formularwahl und
               wird gewarnt, wenn das Alter nicht passt; gesperrt wird nichts.</p>
+          </fieldset>
+          <fieldset className="field" data-testid="up-signer">
+            <legend>Wer unterschreibt dieses Formular?</legend>
+            {SIGNER_ROLES.map((r) => (
+              <label key={r.value} className="choice">
+                <input type="radio" name="signerRole" value={r.value} checked={signerRole === r.value} onChange={() => setSignerRole(r.value)} data-testid={`up-signer-${r.value}`} /> {r.label}
+              </label>
+            ))}
+            <p className="muted">Die Vorlage selbst sagt das nicht (in gICS steht es in der Domäne). Bei „Sorgeberechtigte“ fragt das Personal beim Start, ob eine oder beide
+              sorgeberechtigte Personen unterschreiben; das Tablet verlangt dann diese Unterschriften.</p>
           </fieldset>
           <button type="submit" className="btn primary" disabled={busy || !template || !profile} data-testid="up-submit">
             {busy ? 'Wird hochgeladen …' : 'Als Entwurf hochladen'}

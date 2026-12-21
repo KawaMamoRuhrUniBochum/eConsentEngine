@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createSessionMemory, staffMemory } from './storage.js';
 import PatientSearch from './PatientSearch.jsx';
-import { ageYears, describeAgeNote, describeAgeRange, describeConsentStatus, fullName, germanDate, parseBirthDate } from './patients.js';
+import { GUARDIAN_NOTICE, ageYears, describeAgeNote, describeAgeRange, describeConsentStatus, fullName, germanDate, parseBirthDate } from './patients.js';
 
 /** Staff side: pick a form version, enter the patient reference, start a session, hand over the tablet. */
 export default function StaffStart({ api, apiBase }) {
@@ -15,6 +15,7 @@ export default function StaffStart({ api, apiBase }) {
     patientBirthDate: '', // as typed by staff (dd.mm.yyyy) or taken over from the lookup
     organizationRef: saved.organizationRef ?? 'Organization/',
     institutionName: saved.institutionName ?? '',
+    guardianCount: '', // '1' or '2', chosen by staff for a form signed by legal representatives; no default
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -60,9 +61,11 @@ export default function StaffStart({ api, apiBase }) {
   const age = birthIso ? ageYears(birthIso) : null;
   const chosen = (versions ?? []).find((x) => x.id === f.formVersionId);
   const ageNote = chosen ? describeAgeNote(chosen, age) : null;
+  const guardianForm = chosen?.signerRole === 'GUARDIAN';
 
   const set = (k) => (e) => setF((cur) => ({ ...cur, [k]: e.target.value }));
-  const complete = f.formVersionId && f.patientRef.trim() && f.organizationRef.trim() && f.institutionName.trim() && !birthProblem;
+  const complete = f.formVersionId && f.patientRef.trim() && f.organizationRef.trim() && f.institutionName.trim() && !birthProblem
+    && (!guardianForm || f.guardianCount === '1' || f.guardianCount === '2');
 
   const start = async (e) => {
     e.preventDefault();
@@ -76,9 +79,12 @@ export default function StaffStart({ api, apiBase }) {
         patientName: f.patientName.trim(),
         ...(birthIso ? { patientBirthDate: birthIso } : {}),
         institutionName: f.institutionName.trim(),
+        ...(guardianForm ? { guardianCount: Number(f.guardianCount) } : {}),
       });
       staffMemory.save({ formVersionId: f.formVersionId, organizationRef: f.organizationRef.trim(), institutionName: f.institutionName.trim() });
-      if (f.patientName.trim()) createSessionMemory(s.sessionId).setName(f.patientName.trim());
+      // for a guardian form the name is the child's: it must not appear as the name of the signer
+      if (f.patientName.trim() && !guardianForm) createSessionMemory(s.sessionId).setName(f.patientName.trim());
+      setF((cur) => ({ ...cur, guardianCount: '' })); // the next session needs a new decision
       setStarted({ ...s, link: `${location.origin}${location.pathname}#/s/${s.sessionId}` });
       setCopied(false);
     } catch (err) {
@@ -120,11 +126,19 @@ export default function StaffStart({ api, apiBase }) {
       <form onSubmit={start} className="panel form-grid">
         <label className="field">
           <span>Formularversion</span>
-          <select value={f.formVersionId} onChange={set('formVersionId')} disabled={!versions?.length}>
-            {(versions ?? []).map((v) => <option key={v.id} value={v.id}>{v.templateKey}{describeAgeRange(v) ? ` (${describeAgeRange(v)})` : ''}</option>)}
+          <select value={f.formVersionId} onChange={(e) => setF((cur) => ({ ...cur, formVersionId: e.target.value, guardianCount: '' }))} disabled={!versions?.length}>
+            {(versions ?? []).map((v) => <option key={v.id} value={v.id}>{v.templateKey}{describeAgeRange(v) ? ` (${describeAgeRange(v)})` : ''}{v.signerRole === 'GUARDIAN' ? ' – Sorgeberechtigte' : ''}</option>)}
           </select>
         </label>
         {ageNote && <p className={ageNote.tone === 'warn' ? 'warn' : 'muted'} role="status" data-testid="age-note" data-tone={ageNote.tone}>{ageNote.text}</p>}
+        {guardianForm && (
+          <fieldset className="panel" data-testid="guardian-notice">
+            <legend>Unterschrift der Sorgeberechtigten</legend>
+            {GUARDIAN_NOTICE.map((p, i) => <p key={i}>{p}</p>)}
+            <label className="choice"><input type="radio" name="guardianCount" value="1" checked={f.guardianCount === '1'} onChange={set('guardianCount')} data-testid="guardian-count-1" /> Eine sorgeberechtigte Person unterschreibt</label>
+            <label className="choice"><input type="radio" name="guardianCount" value="2" checked={f.guardianCount === '2'} onChange={set('guardianCount')} data-testid="guardian-count-2" /> Beide Sorgeberechtigten unterschreiben</label>
+          </fieldset>
+        )}
         <label className="field">
           <span>Patientenreferenz</span>
           <input value={f.patientRef} onChange={set('patientRef')} placeholder="Patient/123456" autoComplete="off" />
@@ -140,7 +154,7 @@ export default function StaffStart({ api, apiBase }) {
           </div>
         )}
         <label className="field">
-          <span>Name der Patientin / des Patienten (optional, füllt das Namensfeld vor)</span>
+          <span>{guardianForm ? 'Name der Person, für die die Einwilligung gilt (z. B. das Kind; erscheint bei der Bestätigung am Tablet)' : 'Name der Patientin / des Patienten (optional, füllt das Namensfeld vor)'}</span>
           <input value={f.patientName} onChange={set('patientName')} autoComplete="off" />
         </label>
         <label className="field">

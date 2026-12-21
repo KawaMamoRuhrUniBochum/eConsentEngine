@@ -8,6 +8,7 @@ public class SessionContext {
     private String organizationName;
     private String institutionName;
     private String sourceReference;
+    private Integer guardianCount;
 
     public SessionContext(String patientId, String organizationId) {
         this.patientId = patientId;
@@ -22,6 +23,9 @@ public class SessionContext {
     public SessionContext organizationName(String v) { this.organizationName = v; return this; }
     public String getInstitutionName() { return institutionName; }
     public SessionContext institutionName(String v) { this.institutionName = v; return this; }
+    /** 1 or 2 when legal representatives sign (a second signature is then required iff 2); null when the patient signs. */
+    public Integer getGuardianCount() { return guardianCount; }
+    public SessionContext guardianCount(Integer v) { this.guardianCount = v; return this; }
     public String getSourceReference() { return sourceReference; }
     public SessionContext sourceReference(String v) { this.sourceReference = v; return this; }
 }

@@ -145,6 +145,13 @@ export const WITHDRAWAL_SLOTS = [
   { slot: 'FULL', title: 'Vollständiger Widerruf', help: 'Wird verwendet, wenn alles widerrufen wird. Ohne diese Vorlage wird auch dann die Vorlage für den Teilwiderruf genutzt.' },
 ];
 
+/** Who signs a form: the choices for the admin and the short text for lists. */
+export const SIGNER_ROLES = [
+  { value: 'PATIENT', label: 'Die Patientin / der Patient selbst' },
+  { value: 'GUARDIAN', label: 'Die Sorgeberechtigten (für ein Kind oder eine minderjährige Person)' },
+];
+export function isGuardianForm(v) { return v?.signerRole === 'GUARDIAN'; }
+
 /** Reads one age field: '' is no limit (null), otherwise a whole number 0..120, else undefined (invalid). */
 export function parseAgeField(text) {
   const s = String(text ?? '').trim();

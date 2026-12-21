@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.example.app.domain.FormVersion;
+import org.example.app.domain.SignerRole;
 import org.example.app.domain.FormVersionStatus;
 import org.example.app.domain.PolicyValidity;
 import org.example.app.store.FormVersionStore;
@@ -15,7 +16,7 @@ import java.util.Optional;
 
 /** Form versions in PostgreSQL. save() inserts or updates (status and validity of a version can change). */
 public class JdbcFormVersionStore implements FormVersionStore {
-    static final String SQL_UPSERT = "INSERT INTO form_version (id, template_key, template_json, profile_json, status, created_at, activated_at, created_from, validity, min_age_years, max_age_years) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, activated_at = EXCLUDED.activated_at, created_from = EXCLUDED.created_from, validity = EXCLUDED.validity, min_age_years = EXCLUDED.min_age_years, max_age_years = EXCLUDED.max_age_years";
+    static final String SQL_UPSERT = "INSERT INTO form_version (id, template_key, template_json, profile_json, status, created_at, activated_at, created_from, validity, min_age_years, max_age_years, signer_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, activated_at = EXCLUDED.activated_at, created_from = EXCLUDED.created_from, validity = EXCLUDED.validity, min_age_years = EXCLUDED.min_age_years, max_age_years = EXCLUDED.max_age_years, signer_role = EXCLUDED.signer_role";
     static final String SQL_FIND = "SELECT * FROM form_version WHERE id = ?";
     static final String SQL_ALL = "SELECT * FROM form_version ORDER BY created_at, id";
     static final String SQL_DELETE = "DELETE FROM form_version WHERE id = ? AND status = 'DRAFT'";
@@ -40,6 +41,7 @@ public class JdbcFormVersionStore implements FormVersionStore {
             ps.setString(9, validity);
             if (v.getMinAgeYears() == null) ps.setNull(10, java.sql.Types.INTEGER); else ps.setInt(10, v.getMinAgeYears());
             if (v.getMaxAgeYears() == null) ps.setNull(11, java.sql.Types.INTEGER); else ps.setInt(11, v.getMaxAgeYears());
+            ps.setString(12, v.getSignerRole().name());
         });
     }
 
@@ -95,6 +97,7 @@ public class JdbcFormVersionStore implements FormVersionStore {
         Integer minAge = rs.wasNull() ? null : min;
         max = rs.getInt("max_age_years");
         v.setAgeRange(minAge, rs.wasNull() ? null : max);
+        v.setSignerRole(SignerRole.of(rs.getString("signer_role")));
         return v;
     }
 }

@@ -16,7 +16,28 @@ public record DeliveryPayload(String consentId, String templateKey, String patie
                               String countersignerName, String countersignerFunction, Instant countersignedAt,
                               String countersignatureBase64, byte[] pdf, String pdfSha256, boolean pdfSealed,
                               List<ModuleRef> modules, String revokesConsentId, String revokedConsentJson,
-                              Instant revokedSignedAt, List<String> withdrawnModules, Map<String, List<String>> modulePolicies) {
+                              Instant revokedSignedAt, List<String> withdrawnModules, Map<String, List<String>> modulePolicies,
+                              List<GuardianSignature> guardians) {
+
+    /**
+     * A legal representative who signed for the patient (a minor). number is 1 or 2 (gICS signature type parent_1 / parent_2).
+     * When there are guardians, patientSignatureBase64 and patientSignerName are null: the patient did not sign.
+     */
+    public record GuardianSignature(int number, String name, String signatureBase64, Instant signedAt) { }
+
+    /** The 23-argument form from before guardian signing: nobody signed as guardian. */
+    public DeliveryPayload(String consentId, String templateKey, String patientRef, String patientName, String institutionName,
+                           String consentJson, Instant signedAt, Map<String, Boolean> answers,
+                           String patientSignatureBase64, String patientSignerName,
+                           String countersignerName, String countersignerFunction, Instant countersignedAt,
+                           String countersignatureBase64, byte[] pdf, String pdfSha256, boolean pdfSealed,
+                           List<ModuleRef> modules, String revokesConsentId, String revokedConsentJson,
+                           Instant revokedSignedAt, List<String> withdrawnModules, Map<String, List<String>> modulePolicies) {
+        this(consentId, templateKey, patientRef, patientName, institutionName, consentJson, signedAt, answers,
+                patientSignatureBase64, patientSignerName, countersignerName, countersignerFunction, countersignedAt,
+                countersignatureBase64, pdf, pdfSha256, pdfSealed, modules, revokesConsentId, revokedConsentJson, revokedSignedAt,
+                withdrawnModules, modulePolicies, List.of());
+    }
 
     /** A module of the template: key "domain;name;version" and whether it has policies (a question) or is only text. */
     public record ModuleRef(String key, boolean hasPolicies) { }

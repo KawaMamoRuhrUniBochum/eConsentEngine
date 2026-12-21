@@ -67,6 +67,15 @@ public class SessionService {
 
     public ConsentSession start(String formVersionId, String patientRef, String organizationRef,
                                 String patientName, String institutionName, java.time.LocalDate patientBirthDate) {
+        return start(formVersionId, patientRef, organizationRef, patientName, institutionName, patientBirthDate, null);
+    }
+
+    /**
+     * @param guardianCount for a form signed by legal representatives: how many sign (1 or 2), decided by staff, no default.
+     *                      Must be null for a form the patient signs.
+     */
+    public ConsentSession start(String formVersionId, String patientRef, String organizationRef,
+                                String patientName, String institutionName, java.time.LocalDate patientBirthDate, Integer guardianCount) {
         if (patientBirthDate != null && (patientBirthDate.isAfter(java.time.LocalDate.now(clock)) || patientBirthDate.getYear() < 1900))
             throw new IllegalArgumentException("patientBirthDate is not plausible: " + patientBirthDate);
         if (isBlank(patientRef)) throw new IllegalArgumentException("patientRef is required");
@@ -76,9 +85,15 @@ public class SessionService {
         if (!version.isActive()) {
             throw new ConflictException("Form version is not active: " + formVersionId);
         }
+        if (version.isGuardianForm()) {
+            if (guardianCount == null || (guardianCount != 1 && guardianCount != 2))
+                throw new IllegalArgumentException("guardianCount (1 or 2) is required for a form signed by legal representatives: staff must say how many have custody");
+        } else if (guardianCount != null) {
+            throw new IllegalArgumentException("guardianCount is only for a form signed by legal representatives");
+        }
         Instant now = clock.instant();
         ConsentSession session = new ConsentSession(ids.get(), version.getId(), patientRef, organizationRef,
-                patientName, institutionName, now, now.plus(sessionTtl), null, patientBirthDate);
+                patientName, institutionName, now, now.plus(sessionTtl), null, patientBirthDate, guardianCount);
         sessions.save(session);
         return session;
     }
@@ -171,7 +186,8 @@ public class SessionService {
                 .orElseThrow(() -> new NotFoundException("Form version not found: " + original.getFormVersionId()));
         Instant now = clock.instant();
         ConsentSession session = new ConsentSession(ids.get(), version.getId(), originalSession.getPatientRef(), originalSession.getOrganizationRef(),
-                originalSession.getPatientName(), originalSession.getInstitutionName(), now, now.plus(sessionTtl), consentId, originalSession.getPatientBirthDate());
+                originalSession.getPatientName(), originalSession.getInstitutionName(), now, now.plus(sessionTtl), consentId, originalSession.getPatientBirthDate(),
+                originalSession.getGuardianCount());
         sessions.save(session);
         logger.info("Revocation session {} started for consent {}", session.getId(), consentId);
         return session;
@@ -294,7 +310,8 @@ public class SessionService {
     private static SessionContext contextOf(ConsentSession s) {
         return new SessionContext(s.getPatientRef(), s.getOrganizationRef())
                 .patientName(s.getPatientName())
-                .institutionName(s.getInstitutionName());
+                .institutionName(s.getInstitutionName())
+                .guardianCount(s.getGuardianCount());
     }
 
     private static boolean isBlank(String s) { return s == null || s.isBlank(); }

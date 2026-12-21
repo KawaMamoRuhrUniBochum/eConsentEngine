@@ -27,6 +27,7 @@ public final class FormVersion {
     private volatile String createdFrom;
     private volatile Integer minAgeYears;
     private volatile Integer maxAgeYears;
+    private volatile SignerRole signerRole = SignerRole.PATIENT;
 
     public FormVersion(String id, String templateKey, String templateJson, String profileJson,
                        FormVersionStatus status, Instant createdAt) {
@@ -78,6 +79,11 @@ public final class FormVersion {
     public Integer getMinAgeYears() { return minAgeYears; }
     /** Last age (in whole years, inclusive) this form is meant for, or null: no upper limit. */
     public Integer getMaxAgeYears() { return maxAgeYears; }
+
+    /** Who signs this form (default PATIENT). */
+    public SignerRole getSignerRole() { return signerRole; }
+    public void setSignerRole(SignerRole role) { this.signerRole = role == null ? SignerRole.PATIENT : role; }
+    public boolean isGuardianForm() { return signerRole == SignerRole.GUARDIAN; }
 
     public void setAgeRange(Integer min, Integer max) {
         checkAgeRange(min, max);

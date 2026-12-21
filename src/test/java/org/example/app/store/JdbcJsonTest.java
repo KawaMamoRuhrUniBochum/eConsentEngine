@@ -57,5 +57,13 @@ class JdbcJsonTest {
         assertEquals(sub.getSignedAt(), back.getSignedAt());
         assertEquals("AAEC", back.getSignature().getImageBase64());
         assertEquals("Max", back.getSignature().getSignerName());
+        assertNull(back.getSecondSignature());
+        var second = new org.example.consent.submission.SignaturePayload();
+        second.setSignerName("Erika"); second.setFormat("image/png"); second.setImageBase64("AwQF");
+        sub.setSecondSignature(second);
+        var back2 = org.example.app.store.jdbc.JdbcJsonAccess.submissionOf(org.example.app.store.jdbc.JdbcJsonAccess.submissionJson(sub));
+        assertEquals("Erika", back2.getSecondSignature().getSignerName());
+        assertEquals("AwQF", back2.getSecondSignature().getImageBase64());
+        assertEquals("Max", back2.getSignature().getSignerName());
     }
 }

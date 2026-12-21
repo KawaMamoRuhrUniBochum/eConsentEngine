@@ -96,6 +96,8 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     const out = { sessionId: s.id, templateKey: FORM.templateKey, headerHtml: FORM.headerHtml, titleHtml: FORM.titleHtml, blocks };
     if (s.patientName) out.patientName = s.patientName;
     if (s.patientBirthDate) out.patientBirthDate = s.patientBirthDate;
+    out.signerRole = s.guardianCount ? 'GUARDIAN' : 'PATIENT';
+    if (s.guardianCount) out.guardianCount = s.guardianCount;
     if (s.revokesConsentId) {
       const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
       out.revocation = { originalConsentId: s.revokesConsentId, originalSignedAt: orig?.signedAt ?? null, acceptedModuleKeys: acceptedKeysOf(orig) };
@@ -118,6 +120,15 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       if (a !== 'YES' && a !== 'NO') out.push({ code: 'MISSING_ANSWER', moduleKey: b.moduleKey, message: `No answer for ${b.moduleName}` });
       else if (b.mandatory && a !== 'YES' && !s.revokesConsentId) out.push({ code: 'MANDATORY_DECLINED', moduleKey: b.moduleKey, message: `${b.moduleName} is mandatory` });
     }
+    if (s.guardianCount === 2) {
+      const a = body.signature, b = body.secondSignature;
+      if (!b) out.push({ code: 'SECOND_SIGNATURE_MISSING', message: 'The second legal representative has not signed' });
+      else {
+        if (!b.signerName?.trim()) out.push({ code: 'SIGNER_NAME_MISSING', message: 'The signer name is empty' });
+        if (!b.imageBase64 || Buffer.from(b.imageBase64, 'base64').length === 0) out.push({ code: 'SIGNATURE_IMAGE_INVALID', message: 'The signature image is empty' });
+        if (a?.signerName && b.signerName && a.signerName.trim().toLowerCase() === b.signerName.trim().toLowerCase()) out.push({ code: 'SIGNERS_NOT_DIFFERENT', message: 'Both legal representatives have the same name' });
+      }
+    } else if (body.secondSignature) out.push({ code: 'SECOND_SIGNATURE_NOT_EXPECTED', message: 'This session expects only one signature' });
     if (s.revokesConsentId) {
       const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
       const before = new Set(acceptedKeysOf(orig));
@@ -145,7 +156,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     return {
       id: randomUUID(), key: body.idempotencyKey, sessionId: s.id, createdAt: new Date(),
       status: s.patientRef.endsWith('ATTN') ? 'FAILED_VALIDATION' : 'READY',
-      signedAt: body.signedAt, signature: body.signature, answers: body.answers ?? {},
+      signedAt: body.signedAt, signature: body.signature, secondSignature: body.secondSignature ?? null, answers: body.answers ?? {},
       narrativeHtml: f.blocks.map((b) => `${b.titleHtml}${b.textHtml}`).join(''),
       counter: null,
     };
@@ -193,7 +204,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     const missing = a.policies.filter((p) => p.durationYears == null).length;
     return { id: v.id, templateKey: v.templateKey, status: v.status, createdAt: v.createdAt, activatedAt: a.activatedAt ?? null, createdFrom: a.createdFrom,
       templateSha256: a.templateSha256, profileSha256: a.profileSha256, policies: a.policies, missingCount: missing,
-      readyToActivate: v.status === 'DRAFT' && missing === 0 && a.policies.length > 0, legacyRules: false, minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null };
+      readyToActivate: v.status === 'DRAFT' && missing === 0 && a.policies.length > 0, legacyRules: false, minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null, signerRole: v.signerRole ?? 'PATIENT' };
   };
   const parts = (buf, ct) => {
     const b = /boundary=(.+)$/.exec(ct ?? '')?.[1];
@@ -261,10 +272,18 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       const num = (x) => (x === undefined || x === '' ? null : Number(x));
       const lo = num(f.minAgeYears), hi = num(f.maxAgeYears);
       if ((lo != null && (!Number.isInteger(lo) || lo < 0 || lo > 120)) || (hi != null && (!Number.isInteger(hi) || hi < 0 || hi > 120)) || (lo != null && hi != null && lo > hi)) return problem(res, 400, 'Bad Request', 'minAgeYears must not be greater than maxAgeYears (0 to 120)');
-      const v = { id, templateKey: FORM.templateKey, status: 'DRAFT', createdAt: iso(), minAgeYears: lo, maxAgeYears: hi };
+      if (f.signerRole && !['PATIENT', 'GUARDIAN'].includes(f.signerRole)) return problem(res, 400, 'Bad Request', 'signerRole must be PATIENT or GUARDIAN');
+      const v = { id, templateKey: FORM.templateKey, status: 'DRAFT', createdAt: iso(), minAgeYears: lo, maxAgeYears: hi, signerRole: f.signerRole ?? 'PATIENT' };
       versions.push(v);
       adminInfo.set(id, { templateSha256: sha256(Buffer.from(f.template)), profileSha256: sha256(Buffer.from(f.profile)), policies: rows, activatedAt: null, createdFrom: null, templateText: f.template });
       return send(res, 201, { version: adminDto(v), warnings: [] });
+    }
+    if ((m = /^\/admin\/form-versions\/([^/]+)\/signer-role$/.exec(path)) && req.method === 'PUT') {
+      const v = find(decodeURIComponent(m[1]));
+      if (!v) return problem(res, 404, 'Not Found', 'Form version not found: ' + m[1]);
+      if (!['PATIENT', 'GUARDIAN'].includes(body.signerRole ?? 'PATIENT')) return problem(res, 400, 'Bad Request', 'signerRole must be PATIENT or GUARDIAN');
+      v.signerRole = body.signerRole ?? 'PATIENT';
+      return send(res, 200, adminDto(v));
     }
     if ((m = /^\/admin\/form-versions\/([^/]+)\/age-range$/.exec(path)) && req.method === 'PUT') {
       const v = find(decodeURIComponent(m[1]));
@@ -314,7 +333,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       }
       if (action === 'copy' && req.method === 'POST') {
         const id = `fv-${++nextVersion}`;
-        const c = { id, templateKey: v.templateKey, status: 'DRAFT', createdAt: iso(), minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null };
+        const c = { id, templateKey: v.templateKey, status: 'DRAFT', createdAt: iso(), minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null, signerRole: v.signerRole ?? 'PATIENT' };
         versions.push(c);
         adminInfo.set(id, { ...a, policies: a.policies.map((p) => ({ ...p, source: 'ENTERED' })), activatedAt: null, createdFrom: v.id });
         return send(res, 201, { version: adminDto(c), warnings: [] });
@@ -560,13 +579,16 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       if (req.method === 'GET' && path === '/form-versions') return send(res, 200, versions.filter((v) => v.status === 'ACTIVE'));
 
       if (req.method === 'POST' && path === '/sessions') {
-        const { formVersionId, patientRef, organizationRef, institutionName, patientName, patientBirthDate } = body;
+        const { formVersionId, patientRef, organizationRef, institutionName, patientName, patientBirthDate, guardianCount } = body;
         if (patientBirthDate && !/^\d{4}-\d{2}-\d{2}$/.test(patientBirthDate)) return problem(res, 400, 'Bad Request', 'patientBirthDate must be a date like 1980-02-29');
-        if (!versions.some((v) => v.id === formVersionId)) return problem(res, 404, 'Not Found', 'Unknown form version');
+        const fv = versions.find((v) => v.id === formVersionId);
+        if (!fv) return problem(res, 404, 'Not Found', 'Unknown form version');
+        if (fv.signerRole === 'GUARDIAN' && guardianCount !== 1 && guardianCount !== 2) return problem(res, 400, 'Bad Request', 'guardianCount (1 or 2) is required for a form signed by legal representatives: staff must say how many have custody');
+        if (fv.signerRole !== 'GUARDIAN' && guardianCount != null) return problem(res, 400, 'Bad Request', 'guardianCount is only for a form signed by legal representatives');
         if (!patientRef || !organizationRef || !institutionName) return problem(res, 400, 'Bad Request', 'patientRef, organizationRef and institutionName are required');
         const id = randomUUID();
         const expiresAt = new Date(Date.now() + (patientRef.endsWith('EXPIRED') ? -1000 : 60 * 60_000));
-        sessions.set(id, { id, formVersionId, patientRef, patientName: patientName ?? '', patientBirthDate: patientBirthDate || null, institutionName, createdAt: new Date(), expiresAt, consent: null, dropped: false, cancelled: false });
+        sessions.set(id, { id, formVersionId, patientRef, patientName: patientName ?? '', patientBirthDate: patientBirthDate || null, guardianCount: guardianCount ?? null, institutionName, createdAt: new Date(), expiresAt, consent: null, dropped: false, cancelled: false });
         log.starts.push(body);
         return send(res, 201, { sessionId: id, formVersionId, expiresAt: expiresAt.toISOString() });
       }
@@ -623,6 +645,8 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
           return send(res, 200, {
             consent: summary(hit), messages: [], textHash: 'mockhash', narrativeHtml: c.narrativeHtml, revocationHtml: s.revokesConsentId ? revocationHtmlOf(s, c) : null,
             patientSignature: c.signature ? { signerName: c.signature.signerName, function: null, format: c.signature.format, imageBase64: c.signature.imageBase64, signedAt: c.signedAt } : null,
+            guardianCount: s.guardianCount ?? null,
+            secondSignature: c.secondSignature ? { signerName: c.secondSignature.signerName, function: null, format: c.secondSignature.format, imageBase64: c.secondSignature.imageBase64, signedAt: c.signedAt } : null,
             countersignature: c.counter ? { signerName: c.counter.signerName, function: c.counter.function, format: c.counter.format, imageBase64: c.counter.imageBase64, signedAt: c.counter.signedAt } : null,
           });
         }

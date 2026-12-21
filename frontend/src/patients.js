@@ -91,3 +91,10 @@ export function describeAgeNote(version, age) {
   if (fit === false) return { tone: 'warn', text: `Die Person ist ${age} Jahre alt, dieses Formular ist für ${describeAgeRange(version)} gedacht. Bitte prüfen Sie die Formularwahl.` };
   return { tone: 'muted', text: `Alter: ${age} Jahre.` };
 }
+
+/** What staff read when they pick a form signed by legal representatives. They decide who has custody and are responsible for it. */
+export const GUARDIAN_NOTICE = [
+  'Dieses Formular wird von den Sorgeberechtigten unterschrieben, nicht von der Patientin / dem Patienten.',
+  'Haben beide Eltern das Sorgerecht, müssen beide unterschreiben. Hat nur eine Person das Sorgerecht, unterschreibt nur diese. Sie entscheiden, wer sorgeberechtigt ist, und sind dafür verantwortlich; das System prüft es nicht.',
+  'Nachträgliches Unterschreiben gibt es nicht: Sind nicht alle erforderlichen Personen anwesend, starten Sie die Sitzung bitte nicht.',
+];

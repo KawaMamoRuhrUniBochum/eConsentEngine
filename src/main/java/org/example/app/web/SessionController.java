@@ -19,7 +19,7 @@ public class SessionController {
     @PostMapping("/sessions")
     public ResponseEntity<Dtos.SessionDto> start(@RequestBody Dtos.StartSessionRequest body) {
         ConsentSession s = sessions.start(body.formVersionId(), body.patientRef(), body.organizationRef(),
-                body.patientName(), body.institutionName(), birthDateOf(body.patientBirthDate()));
+                body.patientName(), body.institutionName(), birthDateOf(body.patientBirthDate()), body.guardianCount());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new Dtos.SessionDto(s.getId(), s.getFormVersionId(), s.getExpiresAt()));
     }
@@ -41,7 +41,8 @@ public class SessionController {
         String name = session.getPatientName();
         String birth = session.getPatientBirthDate() == null ? null : session.getPatientBirthDate().toString();
         return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks(), rev,
-                name == null || name.isBlank() ? null : name.trim(), birth);
+                name == null || name.isBlank() ? null : name.trim(), birth,
+                session.getGuardianCount() == null ? "PATIENT" : "GUARDIAN", session.getGuardianCount());
     }
 
     /** 201 when stored, 200 when the same idempotency key was submitted before. */

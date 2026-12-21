@@ -259,4 +259,16 @@ class AdminDraftFlowTest {
         versions.setAgeRange(d.getId(), null, null);
         assertNull(versions.get(d.getId()).getMaxAgeYears());
     }
+
+    @Test
+    @DisplayName("who signs: PATIENT by default, any status, a copy keeps GUARDIAN")
+    void signerRole() {
+        FormVersion d = draftWithOldKnown();
+        assertEquals(org.example.app.domain.SignerRole.PATIENT, d.getSignerRole());
+        versions.setSignerRole(d.getId(), org.example.app.domain.SignerRole.GUARDIAN);
+        assertTrue(versions.get(d.getId()).isGuardianForm());
+        assertTrue(service.copyToDraft(d.getId()).version().isGuardianForm());
+        versions.setSignerRole(d.getId(), null);
+        assertFalse(versions.get(d.getId()).isGuardianForm(), "null means PATIENT");
+    }
 }

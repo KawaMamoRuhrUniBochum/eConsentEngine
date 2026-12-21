@@ -62,6 +62,8 @@ export function createSessionMemory(sessionId, store = backend(), now = () => ne
     saveResult: (result) => write(k('result'), result, store),
     loadResult: () => read(k('result'), store),
     clearDraft: () => remove(k('draft'), store),
+    setName2: (name) => write(k('name2'), name, store),
+    getName2: () => read(k('name2'), store) ?? '',
     setName: (name) => write(k('name'), name, store),
     getName: () => read(k('name'), store) ?? '',
     /** The person confirmed on the tablet that the name and birth date are theirs (so a reload does not ask again). */

@@ -1,5 +1,6 @@
 // All texts the patient sees, in one place. German, because the consent forms are German.
 export const t = {
+  // (guardian forms: see identityGuardian*, guardian*)
   appName: 'Einwilligung',
   loading: 'Wird geladen …',
   start: 'Beginnen',
@@ -11,6 +12,19 @@ export const t = {
   identityNoTitle: 'Bitte wenden Sie sich an das Personal',
   identityNoText: 'Die Angaben passen nicht zu Ihnen. Es wurde nichts gespeichert. Das Personal klärt das mit Ihnen, bevor es weitergeht.',
   identityBack: 'Zurück',
+  identityGuardianTitle: 'Geht es um diese Person?',
+  identityGuardianLead: 'Sie geben diese Einwilligung als sorgeberechtigte Person ab. Bitte prüfen Sie, ob die Angaben zu der Person stimmen, für die Sie entscheiden.',
+  identityGuardianYes: 'Ja, das stimmt',
+  identityGuardianNo: 'Nein, das stimmt nicht',
+  identityGuardianNoText: 'Die Angaben passen nicht. Es wurde nichts gespeichert. Das Personal klärt das mit Ihnen, bevor es weitergeht.',
+  guardianLead: 'Diese Erklärung gilt für die oben genannte Person. Sie wird von den Sorgeberechtigten abgegeben.',
+  guardianSignLead: 'Mit meiner Unterschrift bestätige ich als sorgeberechtigte Person die Antworten auf den vorherigen Seiten.',
+  guardianSignBoth: 'Beide Sorgeberechtigte müssen unterschreiben. Es geht nur, wenn beide jetzt unterschreiben.',
+  guardianNameLabel: 'Name der/des Sorgeberechtigten',
+  guardianName1: 'Name der/des Sorgeberechtigten 1',
+  guardianName2: 'Name der/des Sorgeberechtigten 2',
+  guardianSigner1: 'Sorgeberechtigte/r 1',
+  guardianSigner2: 'Sorgeberechtigte/r 2',
   welcomeLead: 'Bitte lesen Sie die folgenden Abschnitte und beantworten Sie jede Frage mit „Ja“ oder „Nein“.',
   welcomeHelp: 'Bei Fragen wenden Sie sich bitte jederzeit an das Personal.',
   yes: 'Ja, ich willige ein',
