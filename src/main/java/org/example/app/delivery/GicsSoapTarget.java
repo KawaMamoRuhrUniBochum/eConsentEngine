@@ -18,8 +18,19 @@ public final class GicsSoapTarget extends HttpTargetSupport {
     /** Settings that depend on the gICS domain. */
     public record Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
                            String templateType, String qualityControlType, String qualityControlInspector,
-                           String textModuleState, String unansweredState, String alreadyExistsPattern) {
+                           String textModuleState, String unansweredState, String alreadyExistsPattern, String physicianIdentifier) {
         public static final String DEFAULT_ALREADY_EXISTS = "(?i)already exist|existiert bereits|bereits vorhanden|bereits existiert|duplicate";
+
+        /**
+         * physicianIdentifier: id of the identifier of the signatory "physician" in the gICS domain (for example "physician_id").
+         * Used only for consents signed by legal representatives, where the doctor is sent as a signature element; empty = no identifier.
+         */
+        public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
+                        String templateType, String qualityControlType, String qualityControlInspector,
+                        String textModuleState, String unansweredState, String alreadyExistsPattern) {
+            this(servicePath, signerIdType, signerIdStripPrefix, signingPlace, templateType, qualityControlType, qualityControlInspector,
+                    textModuleState, unansweredState, alreadyExistsPattern, "");
+        }
 
         public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
                         String templateType, String qualityControlType, String qualityControlInspector,
@@ -211,7 +222,7 @@ public final class GicsSoapTarget extends HttpTargetSupport {
             if (!place.isBlank()) x.append("<patientSigningPlace>").append(esc(place)).append("</patientSigningPlace>");
         }
         boolean physicianAllowed = !"REVOCATION".equals(templateType); // gICS withdrawal templates take the participant's signature only
-        if (p.countersignerName() != null && physicianAllowed) {
+        if (p.countersignerName() != null && physicianAllowed && !byGuardians) { // with new-style signatures gICS ignores these old fields
             String doctor = p.countersignerName() + (p.countersignerFunction() == null || p.countersignerFunction().isBlank() ? "" : ", " + p.countersignerFunction());
             x.append("<physicianId>").append(esc(doctor)).append("</physicianId>");
             if (p.countersignedAt() != null) x.append("<physicianSigningDate>").append(p.countersignedAt()).append("</physicianSigningDate>");
@@ -234,11 +245,24 @@ public final class GicsSoapTarget extends HttpTargetSupport {
             if (!place.isBlank()) x.append("<signingPlace>").append(esc(place)).append("</signingPlace>");
             x.append("</signature>");
         }
+        // the doctor must be sent the same new way: gICS ignores physicianId and physicianSignatureBase64 when signature elements are present
+        // and then reports the mandatory signature type "physician" as missing
+        if (byGuardians && physicianAllowed && p.countersignerName() != null) {
+            String doctor = p.countersignerName() + (p.countersignerFunction() == null || p.countersignerFunction().isBlank() ? "" : ", " + p.countersignerFunction());
+            x.append("<signature type=\"physician\">");
+            if (!s.physicianIdentifier().isBlank())
+                x.append("<identifier id=\"").append(esc(s.physicianIdentifier().trim())).append("\" value=\"").append(esc(doctor)).append("\"/>");
+            if (p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
+                x.append("<signatureBase64>").append(esc(p.countersignatureBase64().trim())).append("</signatureBase64>");
+            x.append("<signingDate>").append(p.countersignedAt() != null ? p.countersignedAt() : p.signedAt()).append("</signingDate>");
+            if (!place.isBlank()) x.append("<signingPlace>").append(esc(place)).append("</signingPlace>");
+            x.append("</signature>");
+        }
         x.append("<templateType>").append(esc(templateType)).append("</templateType>");
         x.append("<updateDate>").append(p.signedAt()).append("</updateDate><validFromDate>").append(p.signedAt()).append("</validFromDate>");
         if (p.patientSignatureBase64() != null && !p.patientSignatureBase64().isBlank())
             x.append("<patientSignatureBase64>").append(esc(p.patientSignatureBase64().trim())).append("</patientSignatureBase64>");
-        if (physicianAllowed && p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
+        if (physicianAllowed && !byGuardians && p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
             x.append("<physicianSignatureBase64>").append(esc(p.countersignatureBase64().trim())).append("</physicianSignatureBase64>");
         x.append("</consent></cm2:addConsent></soapenv:Body></soapenv:Envelope>");
         return x.toString();

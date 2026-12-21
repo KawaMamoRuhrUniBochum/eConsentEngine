@@ -158,6 +158,7 @@ public class AppConfig {
                                     @Value("${econsent.delivery.gics.text-module-state:ACCEPTED}") String textModuleState,
                                     @Value("${econsent.delivery.gics.unanswered-state:UNKNOWN}") String unansweredState,
                                     @Value("${econsent.delivery.gics.already-exists-pattern:" + GicsSoapTarget.Settings.DEFAULT_ALREADY_EXISTS + "}") String alreadyExists,
+                                    @Value("${econsent.delivery.gics.physician-identifier:}") String physicianIdentifier,
                                     @Value("${econsent.delivery.gics.revocation.partial-template-file:}") String partialFile,
                                     @Value("${econsent.delivery.gics.revocation.full-template-file:}") String fullFile,
                                     @Value("${econsent.delivery.gics.revocation.invalidate:full}") String invalidate,
@@ -173,7 +174,7 @@ public class AppConfig {
                     case "fhir" -> new FhirServerTarget(fhirUrl, http, auth, timeout, sendPdf);
                     case "gics" -> new GicsSoapTarget(gicsUrl, http, auth, timeout,
                             new GicsSoapTarget.Settings(servicePath, signerIdType, stripPrefix, signingPlace, templateType, qcType, qcInspector,
-                                    textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT), alreadyExists))
+                                    textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT), alreadyExists, physicianIdentifier == null ? "" : physicianIdentifier))
                             .withRevocationSource(gicsRevocation(withdrawalTemplates, partialFile, fullFile, invalidate, invalidateQcType));
                     default -> throw new IllegalArgumentException("econsent.delivery.target must be none, fhir or gics, got: " + kind);
                 };

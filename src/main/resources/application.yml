@@ -76,6 +76,7 @@ econsent:
       template-type: CONSENT
       quality-control-type:                      # empty = send no quality control; otherwise a type defined in the gICS domain
       quality-control-inspector: eConsent
+      physician-identifier:                      # only for forms signed by legal representatives: id of the identifier of the signatory "physician" in the gICS domain, e.g. physician_id; empty = send none
       text-module-state: ACCEPTED                # state sent for modules that are only text (intro, Widerrufsrecht ...); gICS wants every module
       already-exists-pattern: '(?i)already exist|existiert bereits|bereits vorhanden|bereits existiert|duplicate'   # regex on the gICS fault text; a match counts as delivered (an earlier attempt timed out but arrived). Empty = off
       unanswered-state: UNKNOWN                  # state for a question module without answer

@@ -44,7 +44,7 @@ class GicsGuardianTest {
                 new DeliveryPayload.GuardianSignature(1, "Erika Muster", "R1ZY", t),
                 new DeliveryPayload.GuardianSignature(2, "Hans & Muster", "R1ZZ", t))));
         int[] order = {
-                x.indexOf("<moduleStates>"), x.indexOf("<patientSignatureIsFromGuardian>false"), x.indexOf("<physicianId>"),
+                x.indexOf("<moduleStates>"), x.indexOf("<patientSignatureIsFromGuardian>false"),
                 x.indexOf("<signature type=\"parent_1\"><identifier id=\"parent_1_full_name\" value=\"Erika Muster\"/><signatureBase64>R1ZY</signatureBase64><signingDate>2026-12-18T10:00:00Z</signingDate><signingPlace>Klinik Testhausen</signingPlace></signature>"),
                 x.indexOf("<signature type=\"parent_2\"><identifier id=\"parent_2_full_name\" value=\"Hans &amp; Muster\"/><signatureBase64>R1ZZ</signatureBase64>"),
                 x.indexOf("<templateType>CONSENT")};
@@ -54,7 +54,9 @@ class GicsGuardianTest {
         }
         assertFalse(x.contains("<patientSignatureBase64>"), "the child did not sign");
         assertFalse(x.contains("<patientSigningDate>"));
-        assertTrue(x.contains("<physicianSignatureBase64>RE9D"), "the physician still signs");
+        assertFalse(x.contains("physicianId") || x.contains("physicianSignatureBase64"), "gICS ignores the old physician fields next to signature elements");
+        int doc = x.indexOf("<signature type=\"physician\"><signatureBase64>RE9D</signatureBase64><signingDate>2026-12-18T10:05:00Z</signingDate><signingPlace>Klinik Testhausen</signingPlace></signature>");
+        assertTrue(doc > x.indexOf("parent_2_full_name") && doc < x.indexOf("<templateType>"), "the physician follows the parents: " + x);
         assertTrue(javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(new java.io.ByteArrayInputStream(x.getBytes(StandardCharsets.UTF_8))) != null, "well-formed XML");
     }
@@ -75,5 +77,18 @@ class GicsGuardianTest {
         assertFalse(x.contains("<signature "));
         assertTrue(x.contains("<patientSigningDate>"));
         assertTrue(x.contains("<patientSignatureBase64>UElH"));
+    }
+
+    @Test
+    @DisplayName("a configured physician identifier carries the name of the doctor")
+    void physicianIdentifier() throws Exception {
+        try (TargetsTest.Fake f = new TargetsTest.Fake()) {
+            f.handler = s -> new Object[]{200, "<soap:Envelope><soap:Body><ns2:addConsentResponse/></soap:Body></soap:Envelope>"};
+            GicsSoapTarget.Settings d = GicsSoapTarget.Settings.defaults();
+            GicsSoapTarget.Settings st = new GicsSoapTarget.Settings(d.servicePath(), d.signerIdType(), d.signerIdStripPrefix(), d.signingPlace(), d.templateType(),
+                    d.qualityControlType(), d.qualityControlInspector(), d.textModuleState(), d.unansweredState(), d.alreadyExistsPattern(), "physician_id");
+            new GicsSoapTarget(f.url(), HTTP, HttpAuth.none(), T, st).deliver(payload(List.of(new DeliveryPayload.GuardianSignature(1, "Erika Muster", "R1ZY", null))));
+            assertTrue(f.seen.get(0).body().contains("<signature type=\"physician\"><identifier id=\"physician_id\" value=\"Dr. Anna Beispiel, Ärztin\"/>"), f.seen.get(0).body());
+        }
     }
 }
