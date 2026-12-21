@@ -47,6 +47,24 @@ public final class TemplateModules {
         return List.of();
     }
 
+    /** Module key to the keys of its policies, for every module in the file. */
+    public static Map<String, java.util.List<String>> policiesByModule(String templateJson) {
+        Map<String, java.util.List<String>> out = new HashMap<>();
+        if (templateJson == null) return out;
+        try {
+            for (JsonNode m : JSON.readTree(templateJson).path("modulesConsentModule")) {
+                String key = key(m);
+                if (key == null) continue;
+                java.util.List<String> ps = new ArrayList<>();
+                m.path("policiesAssignedConsentPolicy").forEach((p) -> { String pk = p.path("policyKey").asText(""); if (!pk.isBlank()) ps.add(pk); });
+                out.put(key, ps);
+            }
+        } catch (Exception e) {
+            // not readable: no policies known
+        }
+        return out;
+    }
+
     private static String key(JsonNode n) {
         String d = text(n, "domainName"), name = text(n, "name"), v = text(n, "version");
         return d == null || name == null || v == null ? null : d + ";" + name + ";" + v;

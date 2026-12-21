@@ -41,8 +41,24 @@ public final class GicsSoapTarget extends HttpTargetSupport {
 
     private static final java.util.Set<String> STATES = java.util.Set.of("ACCEPTED", "DECLINED", "UNKNOWN", "NOT_ASKED", "NOT_CHOSEN");
 
+    /**
+     * How a Widerruf reaches gICS: a consent of a withdrawal template (type REVOCATION) with the withdrawn modules WITHDRAWN,
+     * then, depending on {@code invalidate}, the original consent is set to the quality state {@code qcType} (invalid).
+     * partial / full may be null; invalidate is "full" (only when everything is withdrawn), "always" or "never".
+     */
+    public record Revocation(WithdrawalTemplate partial, WithdrawalTemplate full, String invalidate, String qcType) {
+        public Revocation {
+            if (!java.util.Set.of("full", "always", "never").contains(invalidate)) throw new IllegalArgumentException("invalidate must be full, always or never, got: " + invalidate);
+            if (qcType == null || qcType.isBlank()) throw new IllegalArgumentException("the quality type that invalidates a consent is required");
+        }
+    }
+
     private final Settings s;
     private final Pattern alreadyExists;
+    private volatile Revocation revocation;
+
+    /** Enables the gICS withdrawal; without it a Widerruf is refused with a clear message (it is not sent as a normal consent). */
+    public GicsSoapTarget withRevocation(Revocation r) { this.revocation = r; return this; }
 
     public GicsSoapTarget(String baseUrl, HttpClient client, HttpAuth auth, Duration timeout, Settings settings) {
         super(baseUrl, client, auth, timeout);
@@ -60,7 +76,11 @@ public final class GicsSoapTarget extends HttpTargetSupport {
 
     @Override
     public String deliver(DeliveryPayload p) throws DeliveryException {
-        String envelope = addConsentEnvelope(p);
+        if (p.revokesConsentId() != null) return deliverRevocation(p);
+        return sendAddConsent(p, addConsentEnvelope(p), "gICS " + p.templateKey() + " / " + signerId(p));
+    }
+
+    private String sendAddConsent(DeliveryPayload p, String envelope, String label) throws DeliveryException {
         HttpRequest req = request(baseUrl + s.servicePath())
                 .header("Content-Type", "text/xml; charset=utf-8").header("SOAPAction", "\"\"").header("Accept", "text/xml")
                 .POST(HttpRequest.BodyPublishers.ofString(envelope)).build();
@@ -69,12 +89,65 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         if (fault != null) {
             // The key of a consent is template + signer id + signing time, so "already exists" can only be this very consent:
             // an earlier attempt reached gICS but its answer was lost (time-out). That is a success, not an error.
-            if (alreadyExists != null && alreadyExists.matcher(fault).find()) return "gICS " + p.templateKey() + " / " + signerId(p) + " (war bereits vorhanden)";
+            if (alreadyExists != null && alreadyExists.matcher(fault).find()) return label + " (war bereits vorhanden)";
             throw new DeliveryException("gICS refused the consent: " + fault, false);
         }
         int status = res.statusCode();
         if (status < 200 || status >= 300) throw new DeliveryException("gICS answered " + status + ": " + shorten(res.body()), retryable(status));
-        return "gICS " + p.templateKey() + " / " + signerId(p);
+        return label;
+    }
+
+    private String deliverRevocation(DeliveryPayload p) throws DeliveryException {
+        Revocation r = revocation;
+        if (r == null) throw new DeliveryException("This consent is a Widerruf, but no gICS withdrawal template is configured "
+                + "(econsent.delivery.gics.revocation.partial-template-file / full-template-file)", false);
+        boolean all = p.answers().values().stream().noneMatch(Boolean::booleanValue);
+        WithdrawalTemplate wt = all && r.full() != null ? r.full() : r.partial();
+        if (wt == null) throw new DeliveryException("No gICS withdrawal template is configured for a " + (all ? "complete" : "partial") + " Widerruf", false);
+        java.util.Set<String> policies = new java.util.LinkedHashSet<>();
+        for (String module : p.withdrawnModules()) policies.addAll(p.modulePolicies().getOrDefault(module, java.util.List.of()));
+        Map<String, String> states = wt.states(policies, all && wt == r.full());
+        if (!WithdrawalTemplate.withdrawsSomething(states))
+            throw new DeliveryException("No module of the gICS withdrawal template " + wt.key() + " covers the withdrawn policies " + policies, false);
+
+        String done = sendAddConsent(p, addConsentEnvelope(p, wt.key(), "REVOCATION", states),
+                "gICS Widerruf " + wt.key() + " / " + signerId(p));
+        boolean invalidate = "always".equals(r.invalidate()) || ("full".equals(r.invalidate()) && all);
+        if (invalidate) {
+            if (p.revokedSignedAt() == null) throw new DeliveryException("The withdrawn consent has no signing time, it cannot be addressed in gICS", false);
+            invalidateOriginal(p, r.qcType());
+            done += ", Einwilligung vom " + p.revokedSignedAt() + " ungültig gesetzt";
+        }
+        return done;
+    }
+
+    /** setQCForConsent with the quality type that makes the original consent invalid. Repeating it is harmless. */
+    void invalidateOriginal(DeliveryPayload p, String qcType) throws DeliveryException {
+        HttpRequest req = request(baseUrl + s.servicePath())
+                .header("Content-Type", "text/xml; charset=utf-8").header("SOAPAction", "\"\"").header("Accept", "text/xml")
+                .POST(HttpRequest.BodyPublishers.ofString(setQcEnvelope(p, qcType))).build();
+        HttpResponse<String> res = send(req);
+        String fault = faultOf(res.body());
+        if (fault != null) throw new DeliveryException("gICS refused to invalidate the withdrawn consent: " + fault, false);
+        int status = res.statusCode();
+        if (status < 200 || status >= 300) throw new DeliveryException("gICS answered " + status + ": " + shorten(res.body()), retryable(status));
+    }
+
+    String setQcEnvelope(DeliveryPayload p, String qcType) throws DeliveryException {
+        String[] t = split(p.templateKey(), "template " + p.templateKey());
+        String signer = signerId(p);
+        StringBuilder x = new StringBuilder(1024);
+        x.append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:cm2=\"").append(NS).append("\">")
+                .append("<soapenv:Header/><soapenv:Body><cm2:setQCForConsent><consentKey><consentDate>").append(p.revokedSignedAt())
+                .append("</consentDate><consentTemplateKey>");
+        key(x, t);
+        x.append("</consentTemplateKey><signerIds><id>").append(esc(signer)).append("</id><idType>").append(esc(s.signerIdType()))
+                .append("</idType></signerIds></consentKey><qc><comment>")
+                .append(esc("Widerrufen durch Widerruf " + p.consentId() + " (eConsent)"))
+                .append("</comment><date>").append(p.countersignedAt() != null ? p.countersignedAt() : p.signedAt())
+                .append("</date><inspector>").append(esc(s.qualityControlInspector())).append("</inspector><type>").append(esc(qcType))
+                .append("</type></qc></cm2:setQCForConsent></soapenv:Body></soapenv:Envelope>");
+        return x.toString();
     }
 
     /**
@@ -101,7 +174,11 @@ public final class GicsSoapTarget extends HttpTargetSupport {
 
     /** The SOAP request. The order of the elements is the order of the gICS schema (handbook listing 7.1). */
     String addConsentEnvelope(DeliveryPayload p) throws DeliveryException {
-        String[] t = split(p.templateKey(), "template " + p.templateKey());
+        return addConsentEnvelope(p, p.templateKey(), s.templateType(), moduleStates(p));
+    }
+
+    String addConsentEnvelope(DeliveryPayload p, String templateKey, String templateType, Map<String, String> states) throws DeliveryException {
+        String[] t = split(templateKey, "template " + templateKey);
         String signer = signerId(p);
         if (signer.isEmpty()) throw new DeliveryException("The patient reference is empty, gICS needs a signer id", false);
         if (p.signedAt() == null) throw new DeliveryException("The consent has no signing time", false);
@@ -115,7 +192,7 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         x.append("</consentTemplateKey><signerIds><id>").append(esc(signer)).append("</id><idType>").append(esc(s.signerIdType()))
                 .append("</idType></signerIds></key>");
         x.append("<moduleStates>");
-        for (Map.Entry<String, String> a : moduleStates(p).entrySet()) {
+        for (Map.Entry<String, String> a : states.entrySet()) {
             String[] m = split(a.getKey(), "module " + a.getKey());
             x.append("<entry><key>");
             key(x, m);
@@ -125,7 +202,8 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         x.append("<patientSignatureIsFromGuardian>false</patientSignatureIsFromGuardian>");
         x.append("<patientSigningDate>").append(p.signedAt()).append("</patientSigningDate>");
         if (!place.isBlank()) x.append("<patientSigningPlace>").append(esc(place)).append("</patientSigningPlace>");
-        if (p.countersignerName() != null) {
+        boolean physicianAllowed = !"REVOCATION".equals(templateType); // gICS withdrawal templates take the participant's signature only
+        if (p.countersignerName() != null && physicianAllowed) {
             String doctor = p.countersignerName() + (p.countersignerFunction() == null || p.countersignerFunction().isBlank() ? "" : ", " + p.countersignerFunction());
             x.append("<physicianId>").append(esc(doctor)).append("</physicianId>");
             if (p.countersignedAt() != null) x.append("<physicianSigningDate>").append(p.countersignedAt()).append("</physicianSigningDate>");
@@ -137,11 +215,11 @@ public final class GicsSoapTarget extends HttpTargetSupport {
                     .append("</date><inspector>").append(esc(s.qualityControlInspector())).append("</inspector><type>")
                     .append(esc(s.qualityControlType())).append("</type></qualityControl>");
         }
-        x.append("<templateType>").append(esc(s.templateType())).append("</templateType>");
+        x.append("<templateType>").append(esc(templateType)).append("</templateType>");
         x.append("<updateDate>").append(p.signedAt()).append("</updateDate><validFromDate>").append(p.signedAt()).append("</validFromDate>");
         if (p.patientSignatureBase64() != null && !p.patientSignatureBase64().isBlank())
             x.append("<patientSignatureBase64>").append(esc(p.patientSignatureBase64().trim())).append("</patientSignatureBase64>");
-        if (p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
+        if (physicianAllowed && p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
             x.append("<physicianSignatureBase64>").append(esc(p.countersignatureBase64().trim())).append("</physicianSignatureBase64>");
         x.append("</consent></cm2:addConsent></soapenv:Body></soapenv:Envelope>");
         return x.toString();

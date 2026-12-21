@@ -227,12 +227,18 @@ public class DeliveryService {
         SignaturePayload ps = c.getSubmission().getSignature();
         Countersignature cs = c.getCountersignature();
         String revokesId = s.getRevokesConsentId();
-        String revokedJson = revokesId == null ? null : consents.find(revokesId).map(StoredConsent::getConsentJson).orElse(null);
+        StoredConsent revoked = revokesId == null ? null : consents.find(revokesId).orElse(null);
+        String revokedJson = revoked == null ? null : revoked.getConsentJson();
+        java.util.List<String> withdrawn = new java.util.ArrayList<>();
+        if (revoked != null && revoked.getSubmission() != null) {
+            revoked.getSubmission().getAnswers().forEach((k, a) -> { if (a == Answer.YES && !Boolean.TRUE.equals(answers.get(k))) withdrawn.add(k); });
+        }
         return new DeliveryPayload(c.getId(), v.getTemplateKey(), s.getPatientRef(), s.getPatientName(), s.getInstitutionName(),
                 c.getConsentJson(), c.getSignedAt(), answers,
                 ps == null ? null : ps.getImageBase64(), ps == null ? null : ps.getSignerName(),
                 cs.getSignerName(), cs.getFunction(), cs.getSignedAt(), Base64.getEncoder().encodeToString(cs.getImageData()),
                 pdf.getBytes(), pdf.getSha256(), pdf.isSealed(),
-                TemplateModules.of(v.getTemplateJson(), v.getTemplateKey()), revokesId, revokedJson);
+                TemplateModules.of(v.getTemplateJson(), v.getTemplateKey()), revokesId, revokedJson,
+                revoked == null ? null : revoked.getSignedAt(), withdrawn, TemplateModules.policiesByModule(v.getTemplateJson()));
     }
 }

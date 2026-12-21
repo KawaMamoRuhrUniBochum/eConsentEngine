@@ -181,7 +181,7 @@ or a command line argument (`--econsent.session-ttl-minutes=30`).
 | `econsent.delivery.timeout-seconds` | `60` | HTTP timeout (gICS can be slow right after it starts). |
 | `econsent.delivery.auth.*` | `none` | `type` = `none`, `basic`, `bearer`, `oauth2` (client credentials; for Keycloak) with `username`, `password`, `token`, `token-url`, `client-id`, `client-secret`, `scope`. Use `${...}` environment variables for secrets. |
 | `econsent.delivery.fhir.base-url`, `fhir.send-pdf` | empty, `true` | FHIR server base URL; also store the PDF as `DocumentReference`. |
-| `econsent.delivery.gics.*` | see section | `base-url`, `service-path`, `signer-id-type`, `signer-id-strip-prefix`, `signing-place`, `template-type`, `quality-control-type`, `quality-control-inspector`, `text-module-state`, `unanswered-state`, `already-exists-pattern`. |
+| `econsent.delivery.gics.*` | see section | `base-url`, `service-path`, `signer-id-type`, `signer-id-strip-prefix`, `signing-place`, `template-type`, `quality-control-type`, `quality-control-inspector`, `text-module-state`, `unanswered-state`, `already-exists-pattern`, `revocation.partial-template-file`, `revocation.full-template-file`, `revocation.invalidate`, `revocation.invalidate-qc-type`. |
 | `econsent.seal.keystore` | empty | PKCS#12 file with the institution's certificate. Empty means: PDFs are **not sealed**. |
 | `econsent.seal.password` | empty | Keystore password. Use `${SEAL_PASSWORD}` and an environment variable. |
 | `econsent.seal.alias` | first key | Which key in the keystore to use. |
@@ -406,7 +406,7 @@ protection officer.**
 
 **Delivery.** The Widerruf is queued like any consent but is only sent after the withdrawn consent was delivered (so the order at the target is right).
 
-* Target `gics`: the new consent (date = time of the patient signature, modules withdrawn = declined) is a new consent version in gICS.
+* Target `gics`: see [Widerruf in gICS](#widerruf-in-gics) below. The Widerruf is stored as a **withdrawal** (template type `REVOCATION`), not as a second consent, and the old consent can be set to invalid.
 * Target `fhir`: the new `Consent` and its `DocumentReference` are PUT, then the **old** `Consent` is PUT again with `status=inactive`.
 
 **Not verified.** The FHIR validation of a consent in which *everything* is declined (it may show as "Fehler - Prüfung nötig"), and the delivery of a Widerruf to a real
@@ -555,6 +555,34 @@ because retrying cannot fix it; the delivery is marked failed with gICS's messag
 
 The SOAP message follows the example of the gICS handbook. It was tested here against a stand-in server only, **not** against a real gICS:
 send one test consent and check it in the gICS web interface before relying on it.
+
+#### Widerruf in gICS
+
+gICS keeps consents and withdrawals apart (dashboard: "10 consents, 2 withdrawals"). So a Widerruf is sent as a consent of a **withdrawal template**:
+
+1. Import the MII withdrawal templates into gICS (partial and complete; the version must be a plain `major.minor` number such as `1.1`) and export them again as exchange format files, or use the original files.
+2. Name the files in `application.yml`:
+
+```yaml
+econsent:
+  delivery:
+    gics:
+      revocation:
+        partial-template-file: C:/econsent/teilwiderruf.json
+        full-template-file: C:/econsent/vollwiderruf.json
+        invalidate: full                 # full | always | never
+        invalidate-qc-type: invalidated  # quality type with status INVALID
+```
+
+What is sent for a Widerruf: `addConsent` with the withdrawal template (`templateType` REVOCATION, the patient's signature only; gICS withdrawal templates take no physician signature). Then `setQCForConsent` sets the withdrawn consent to the quality type `invalidated`, so it is no longer shown as valid.
+
+* **Complete withdrawal** (nothing left with "yes"): the complete template is used, its withdrawal module is `WITHDRAWN`. If no complete template is configured, the partial one is used with every module that covers a policy.
+* **Partial withdrawal**: the engine takes the policies of the withdrawn modules (from the consent template) and sets every module of the partial withdrawal template that covers one of these policies to `WITHDRAWN`; all others, and all text modules, are `NOT_CHOSEN`. If no module covers them, the delivery stops with a message that names the policies.
+* `invalidate: full` (default) invalidates the old consent **only for a complete withdrawal**. After a partial withdrawal the old consent still carries the modules that stay in force, so it must remain valid; gICS combines it with the withdrawal. Use `always` if your process wants it invalid anyway (then the remaining permissions disappear from the gICS view), `never` to leave quality states alone.
+* Sending the same Widerruf again is safe: "already exists" counts as sent, and the invalidation is repeated.
+* Without the template files a Widerruf is **not** sent (message "no gICS withdrawal template is configured"); it is never sent as a normal consent.
+
+Not tried against your gICS by the author: the SOAP request for `setQCForConsent` follows your service description (`gicsService.xml`), and the module mapping follows the two MII templates. The first real Widerruf should be checked in the gICS web (withdrawal listed, old consent "Invalidated").
 
 ## REST API
 
@@ -711,6 +739,9 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | Umlauts in names are wrong | `hl7.charset` and the character set of the channel differ (`UTF-8` vs `ISO-8859-15`). |
 | Widerruf start: `409 ... already has a withdrawal` | A Widerruf session exists for this consent (maybe expired and unused). Cancel it under **Offene Sitzungen**, then start again. |
 | Widerruf consent is **Fehler - Prüfung nötig** after withdrawing everything | The FHIR validation may reject a consent with only declined modules. See the messages on the detail page and the server log; please report the text. |
+| Zustellung of a Widerruf: "no gICS withdrawal template is configured" | Set `econsent.delivery.gics.revocation.partial-template-file` (and `full-template-file`), see [Widerruf in gICS](#widerruf-in-gics). |
+| Zustellung of a Widerruf: "No module of the gICS withdrawal template ... covers the withdrawn policies" | The withdrawal template has no module with the policies of the withdrawn question. Check the policy keys in the template files. |
+| Zustellung of a Widerruf: "refused to invalidate" | The quality type in `revocation.invalidate-qc-type` does not exist in the gICS domain, or the old consent is not found (template, signer id or signing time differ). The withdrawal itself is already stored; use "Erneut senden". |
 | Data gone after restart | `econsent.storage` is `memory` (default). Use `postgres`, see [Storage](#storage-memory-or-postgresql). |
 | Start fails: "The database cannot be reached" | PostgreSQL is not running, or `econsent.db.url`, user or `ECONSENT_DB_PASSWORD` is wrong. Start it with `docker compose up -d` and check `docker compose ps`. |
 | Start fails: "The database migration failed" | The schema was changed by hand or a migration file was edited. Migrations are never edited after they ran; restore a backup or use a new empty database. |

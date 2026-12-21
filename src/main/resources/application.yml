@@ -79,3 +79,10 @@ econsent:
       text-module-state: ACCEPTED                # state sent for modules that are only text (intro, Widerrufsrecht ...); gICS wants every module
       already-exists-pattern: '(?i)already exist|existiert bereits|bereits vorhanden|bereits existiert|duplicate'   # regex on the gICS fault text; a match counts as delivered (an earlier attempt timed out but arrived). Empty = off
       unanswered-state: UNKNOWN                  # state for a question module without answer
+      # A Widerruf is sent as a consent of a gICS withdrawal template (type REVOCATION, modules WITHDRAWN) and the withdrawn consent
+      # is then set to the quality state "invalidated". Export both templates from gICS (or use the MII ones) and name the files:
+      revocation:
+        partial-template-file:                   # e.g. C:/econsent/teilwiderruf.json  (used when only some modules are withdrawn)
+        full-template-file:                      # e.g. C:/econsent/vollwiderruf.json  (used when everything is withdrawn; empty = partial one)
+        invalidate: full                         # full = invalidate the old consent only when everything is withdrawn | always | never
+        invalidate-qc-type: invalidated          # id of a quality type with status INVALID in the gICS domain

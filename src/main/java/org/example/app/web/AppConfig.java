@@ -148,7 +148,11 @@ public class AppConfig {
                                     @Value("${econsent.delivery.gics.quality-control-inspector:eConsent}") String qcInspector,
                                     @Value("${econsent.delivery.gics.text-module-state:ACCEPTED}") String textModuleState,
                                     @Value("${econsent.delivery.gics.unanswered-state:UNKNOWN}") String unansweredState,
-                                    @Value("${econsent.delivery.gics.already-exists-pattern:" + GicsSoapTarget.Settings.DEFAULT_ALREADY_EXISTS + "}") String alreadyExists) {
+                                    @Value("${econsent.delivery.gics.already-exists-pattern:" + GicsSoapTarget.Settings.DEFAULT_ALREADY_EXISTS + "}") String alreadyExists,
+                                    @Value("${econsent.delivery.gics.revocation.partial-template-file:}") String partialFile,
+                                    @Value("${econsent.delivery.gics.revocation.full-template-file:}") String fullFile,
+                                    @Value("${econsent.delivery.gics.revocation.invalidate:full}") String invalidate,
+                                    @Value("${econsent.delivery.gics.revocation.invalidate-qc-type:invalidated}") String invalidateQcType) {
         DeliveryTarget target = null;
         String k = kind == null ? "none" : kind.trim().toLowerCase(java.util.Locale.ROOT);
         if (!k.equals("none")) {
@@ -160,7 +164,8 @@ public class AppConfig {
                     case "fhir" -> new FhirServerTarget(fhirUrl, http, auth, timeout, sendPdf);
                     case "gics" -> new GicsSoapTarget(gicsUrl, http, auth, timeout,
                             new GicsSoapTarget.Settings(servicePath, signerIdType, stripPrefix, signingPlace, templateType, qcType, qcInspector,
-                                    textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT), alreadyExists));
+                                    textModuleState.trim().toUpperCase(java.util.Locale.ROOT), unansweredState.trim().toUpperCase(java.util.Locale.ROOT), alreadyExists))
+                            .withRevocation(gicsRevocation(partialFile, fullFile, invalidate, invalidateQcType));
                     default -> throw new IllegalArgumentException("econsent.delivery.target must be none, fhir or gics, got: " + kind);
                 };
             } catch (IllegalArgumentException e) {
@@ -168,6 +173,18 @@ public class AppConfig {
             }
         }
         return new DeliveryService(target, store, consents, sessions, formVersions, pdfs, config, clock);
+    }
+
+    /** The gICS withdrawal templates, read from their exchange format files; null when none is configured. */
+    private static GicsSoapTarget.Revocation gicsRevocation(String partialFile, String fullFile, String invalidate, String qcType) {
+        if ((partialFile == null || partialFile.isBlank()) && (fullFile == null || fullFile.isBlank())) return null;
+        try {
+            WithdrawalTemplate partial = partialFile == null || partialFile.isBlank() ? null : WithdrawalTemplate.load(java.nio.file.Path.of(partialFile.trim()));
+            WithdrawalTemplate full = fullFile == null || fullFile.isBlank() ? null : WithdrawalTemplate.load(java.nio.file.Path.of(fullFile.trim()));
+            return new GicsSoapTarget.Revocation(partial, full, invalidate == null ? "full" : invalidate.trim().toLowerCase(java.util.Locale.ROOT), qcType);
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("econsent.delivery.gics.revocation: a template file cannot be read: " + e.getMessage());
+        }
     }
 
     private static Supplier<String> uuids() { return () -> UUID.randomUUID().toString(); }
