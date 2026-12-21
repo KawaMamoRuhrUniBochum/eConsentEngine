@@ -15,7 +15,7 @@ import java.util.Optional;
 
 /** Form versions in PostgreSQL. save() inserts or updates (status and validity of a version can change). */
 public class JdbcFormVersionStore implements FormVersionStore {
-    static final String SQL_UPSERT = "INSERT INTO form_version (id, template_key, template_json, profile_json, status, created_at, activated_at, created_from, validity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, activated_at = EXCLUDED.activated_at, created_from = EXCLUDED.created_from, validity = EXCLUDED.validity";
+    static final String SQL_UPSERT = "INSERT INTO form_version (id, template_key, template_json, profile_json, status, created_at, activated_at, created_from, validity, min_age_years, max_age_years) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, activated_at = EXCLUDED.activated_at, created_from = EXCLUDED.created_from, validity = EXCLUDED.validity, min_age_years = EXCLUDED.min_age_years, max_age_years = EXCLUDED.max_age_years";
     static final String SQL_FIND = "SELECT * FROM form_version WHERE id = ?";
     static final String SQL_ALL = "SELECT * FROM form_version ORDER BY created_at, id";
     static final String SQL_DELETE = "DELETE FROM form_version WHERE id = ? AND status = 'DRAFT'";
@@ -38,6 +38,8 @@ public class JdbcFormVersionStore implements FormVersionStore {
             Db.setTs(ps, 7, v.getActivatedAt());
             ps.setString(8, v.getCreatedFrom());
             ps.setString(9, validity);
+            if (v.getMinAgeYears() == null) ps.setNull(10, java.sql.Types.INTEGER); else ps.setInt(10, v.getMinAgeYears());
+            if (v.getMaxAgeYears() == null) ps.setNull(11, java.sql.Types.INTEGER); else ps.setInt(11, v.getMaxAgeYears());
         });
     }
 
@@ -86,8 +88,13 @@ public class JdbcFormVersionStore implements FormVersionStore {
         List<PolicyValidity> validity;
         try { validity = validityOf(rs.getString("validity")); }
         catch (java.io.IOException e) { throw new Db.StorageException("Validity of form version " + rs.getString("id") + " cannot be read: " + e.getMessage(), e); }
-        return FormVersion.restore(rs.getString("id"), rs.getString("template_key"), rs.getString("template_json"),
+        FormVersion v = FormVersion.restore(rs.getString("id"), rs.getString("template_key"), rs.getString("template_json"),
                 rs.getString("profile_json"), FormVersionStatus.valueOf(rs.getString("status")), Db.instant(rs, "created_at"),
                 Db.instant(rs, "activated_at"), rs.getString("created_from"), validity);
+        int min = rs.getInt("min_age_years"), max;
+        Integer minAge = rs.wasNull() ? null : min;
+        max = rs.getInt("max_age_years");
+        v.setAgeRange(minAge, rs.wasNull() ? null : max);
+        return v;
     }
 }

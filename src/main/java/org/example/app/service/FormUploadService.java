@@ -182,6 +182,10 @@ public class FormUploadService {
         }
         FormVersion draft = formVersions.createDraft(formVersions.newId(), src.getTemplateKey(), src.getTemplateJson(),
                 src.getProfileJson(), rows, src.getId());
+        if (src.getMinAgeYears() != null || src.getMaxAgeYears() != null) {
+            draft.setAgeRange(src.getMinAgeYears(), src.getMaxAgeYears()); // the age range is copied too
+            formVersions.update(draft);
+        }
         return new DraftResult(draft, List.of());
     }
 

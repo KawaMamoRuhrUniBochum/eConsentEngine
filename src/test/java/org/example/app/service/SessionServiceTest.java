@@ -87,6 +87,18 @@ class SessionServiceTest {
     // ---- start ----
 
     @Test
+    @DisplayName("the birth date is kept with the session; an impossible one is refused; it is optional")
+    void birthDate() {
+        FormVersion v = version();
+        ConsentSession s = service.start(v.getId(), "Patient/1", "Organization/1", "Max Mustermann", "Klinik", LocalDate.of(1980, 2, 29));
+        assertEquals(LocalDate.of(1980, 2, 29), service.getSession(s.getId()).getPatientBirthDate());
+        assertNull(service.start(v.getId(), "Patient/1", "Organization/1", "Max", "Klinik").getPatientBirthDate());
+        FormVersion v2 = v;
+        assertThrows(IllegalArgumentException.class, () -> service.start(v2.getId(), "Patient/1", "Organization/1", "Max", "Klinik", LocalDate.of(2027, 1, 1)));
+        assertThrows(IllegalArgumentException.class, () -> service.start(v2.getId(), "Patient/1", "Organization/1", "Max", "Klinik", LocalDate.of(1850, 1, 1)));
+    }
+
+    @Test
     @DisplayName("a session pins the form version and expires after the time to live")
     void startSession() {
         FormVersion v = version();

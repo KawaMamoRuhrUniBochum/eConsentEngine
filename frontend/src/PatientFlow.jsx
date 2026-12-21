@@ -5,6 +5,7 @@ import SignaturePad from './SignaturePad.jsx';
 import {
   NO, YES, blockers, buildSubmission, describeProblem, excerpt, firstOpenQuestion, progress, sanitizeDraft,
 } from './answers.js';
+import { germanDate } from './patients.js';
 import { createSessionMemory } from './storage.js';
 import { answeredOf, questionsLeft, t } from './strings.js';
 
@@ -90,7 +91,8 @@ export default function PatientFlow({ sessionId, api }) {
       setForm(f);
       setName((n) => (n && n.trim() ? n : f.patientName ?? ''));
       setAnswers(sanitizeDraft(f.blocks, memory.loadDraft()));
-      setPhase(f.revocation ? 'revocation' : 'welcome');
+      // someone else's name on the tablet must be noticed before anything is signed
+      setPhase(f.patientName && !memory.identityConfirmed() ? 'identity' : f.revocation ? 'revocation' : 'welcome');
     } catch (e) {
       setLoadError(describeError(e));
       setPhase('error');
@@ -191,6 +193,37 @@ export default function PatientFlow({ sessionId, api }) {
             </div>
           )}
           {result?.consentId && <p className="ref" data-testid="reference">Referenz: {result.consentId.slice(0, 8)}</p>}
+        </div>
+      </main>
+    );
+  }
+
+  if (phase === 'identity' || phase === 'identity_no') {
+    const born = form.patientBirthDate ? germanDate(form.patientBirthDate) : '';
+    if (phase === 'identity_no') {
+      return (
+        <main className="page" data-phase="identity_no">
+          <DocHeader form={form} />
+          <div className="panel">
+            {heading(t.identityNoTitle)}
+            <p>{t.identityNoText}</p>
+            <button type="button" className="btn large" onClick={() => setPhase('identity')}>{t.identityBack}</button>
+          </div>
+        </main>
+      );
+    }
+    return (
+      <main className="page" data-phase="identity">
+        <DocHeader form={form} />
+        <div className="panel">
+          {heading(t.identityTitle)}
+          <p>{t.identityLead}</p>
+          <p className="identity" data-testid="identity-person"><strong>{form.patientName}</strong>{born && <>, {t.identityBorn} <strong>{born}</strong></>}</p>
+          <div className="actions">
+            <button type="button" className="btn primary large" data-testid="identity-yes"
+              onClick={() => { memory.setIdentityConfirmed(); setPhase(form.revocation ? 'revocation' : 'welcome'); }}>{t.identityYes}</button>
+            <button type="button" className="btn large" data-testid="identity-no" onClick={() => setPhase('identity_no')}>{t.identityNo}</button>
+          </div>
         </div>
       </main>
     );

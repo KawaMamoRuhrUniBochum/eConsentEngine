@@ -19,9 +19,15 @@ public class SessionController {
     @PostMapping("/sessions")
     public ResponseEntity<Dtos.SessionDto> start(@RequestBody Dtos.StartSessionRequest body) {
         ConsentSession s = sessions.start(body.formVersionId(), body.patientRef(), body.organizationRef(),
-                body.patientName(), body.institutionName());
+                body.patientName(), body.institutionName(), birthDateOf(body.patientBirthDate()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new Dtos.SessionDto(s.getId(), s.getFormVersionId(), s.getExpiresAt()));
+    }
+
+    private static java.time.LocalDate birthDateOf(String iso) {
+        if (iso == null || iso.isBlank()) return null;
+        try { return java.time.LocalDate.parse(iso.trim()); }
+        catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("patientBirthDate must be a date like 1980-02-29"); }
     }
 
     @GetMapping("/sessions/{id}/form")
@@ -30,8 +36,12 @@ public class SessionController {
         Dtos.RevocationDto rev = sessions.revocationInfo(sessions.getSession(id))
                 .map(r -> new Dtos.RevocationDto(r.originalConsentId(), r.originalSignedAt(), r.acceptedModuleKeys())).orElse(null);
         // the name entered by staff (or found in the hospital system) is offered as the signer name, so the patient need not type it
-        String name = sessions.getSession(id).getPatientName();
-        return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks(), rev, name == null || name.isBlank() ? null : name.trim());
+        // (and with the birth date: the tablet asks "Are you X, born Y?" before the form)
+        var session = sessions.getSession(id);
+        String name = session.getPatientName();
+        String birth = session.getPatientBirthDate() == null ? null : session.getPatientBirthDate().toString();
+        return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks(), rev,
+                name == null || name.isBlank() ? null : name.trim(), birth);
     }
 
     /** 201 when stored, 200 when the same idempotency key was submitted before. */

@@ -25,6 +25,8 @@ public final class FormVersion {
     private volatile List<PolicyValidity> validity = List.of();
     private volatile Instant activatedAt;
     private volatile String createdFrom;
+    private volatile Integer minAgeYears;
+    private volatile Integer maxAgeYears;
 
     public FormVersion(String id, String templateKey, String templateJson, String profileJson,
                        FormVersionStatus status, Instant createdAt) {
@@ -71,6 +73,28 @@ public final class FormVersion {
     /** Id of the version this one was copied from, or null. */
     public String getCreatedFrom() { return createdFrom; }
     public void setCreatedFrom(String createdFrom) { this.createdFrom = createdFrom; }
+
+    /** First age (in whole years, inclusive) this form is meant for, or null: no lower limit. Advice for staff, never a block. */
+    public Integer getMinAgeYears() { return minAgeYears; }
+    /** Last age (in whole years, inclusive) this form is meant for, or null: no upper limit. */
+    public Integer getMaxAgeYears() { return maxAgeYears; }
+
+    public void setAgeRange(Integer min, Integer max) {
+        checkAgeRange(min, max);
+        this.minAgeYears = min;
+        this.maxAgeYears = max;
+    }
+
+    public static void checkAgeRange(Integer min, Integer max) {
+        if (min != null && (min < 0 || min > 120)) throw new IllegalArgumentException("minAgeYears must be between 0 and 120");
+        if (max != null && (max < 0 || max > 120)) throw new IllegalArgumentException("maxAgeYears must be between 0 and 120");
+        if (min != null && max != null && min > max) throw new IllegalArgumentException("minAgeYears must not be greater than maxAgeYears");
+    }
+
+    /** true when the age is inside the range (a missing limit is no limit). */
+    public boolean fitsAge(int ageYears) {
+        return (minAgeYears == null || ageYears >= minAgeYears) && (maxAgeYears == null || ageYears <= maxAgeYears);
+    }
 
     public List<PolicyValidity> missingValidity() {
         return validity.stream().filter(v -> !v.isComplete()).toList();

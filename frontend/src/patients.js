@@ -59,3 +59,35 @@ export function describeConsentStatus(r) {
   if (r.state === 'PARTLY_WITHDRAWN') return { tone: 'warn', text: `Es liegt ${where} eine Einwilligung${from} vor, die teilweise widerrufen wurde (${answers}). Bitte prüfen Sie, ob eine neue nötig ist.`, modules };
   return { tone: 'warn', text: `Es liegt ${where} bereits eine gültige Einwilligung${from} vor (${answers}). Bitte prüfen Sie, ob wirklich eine neue nötig ist.`, modules };
 }
+
+/** Whole years between a birth date (ISO) and today; null when the date is missing or in the future. */
+export function ageYears(isoBirth, today = new Date()) {
+  const b = parseBirthDate(isoBirth);
+  if (!b) return null;
+  const [y, m, d] = b.split('-').map(Number);
+  let age = today.getFullYear() - y;
+  if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) age -= 1;
+  return age < 0 ? null : age;
+}
+
+/** "7 bis 11 Jahre", "ab 18 Jahren", "bis 17 Jahre", or '' when the form has no age range. */
+export function describeAgeRange(v) {
+  const lo = v?.minAgeYears ?? null, hi = v?.maxAgeYears ?? null;
+  if (lo == null && hi == null) return '';
+  if (lo != null && hi != null) return `${lo} bis ${hi} Jahre`;
+  return lo != null ? `ab ${lo} Jahren` : `bis ${hi} Jahre`;
+}
+
+/** Does the age fit the form's range? null: unknown (no age or no range). */
+export function fitsAge(v, age) {
+  if (age == null || (v?.minAgeYears == null && v?.maxAgeYears == null)) return null;
+  return (v.minAgeYears == null || age >= v.minAgeYears) && (v.maxAgeYears == null || age <= v.maxAgeYears);
+}
+
+/** The note under the form dropdown: age known and the form does not fit (advice only), or the age that was calculated. */
+export function describeAgeNote(version, age) {
+  if (age == null) return null;
+  const fit = fitsAge(version, age);
+  if (fit === false) return { tone: 'warn', text: `Die Person ist ${age} Jahre alt, dieses Formular ist für ${describeAgeRange(version)} gedacht. Bitte prüfen Sie die Formularwahl.` };
+  return { tone: 'muted', text: `Alter: ${age} Jahre.` };
+}

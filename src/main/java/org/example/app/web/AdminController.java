@@ -54,8 +54,12 @@ public class AdminController {
     @PostMapping(value = "/form-drafts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Dtos.AdminDraftDto> createDraft(@RequestParam("template") MultipartFile template,
                                                           @RequestParam("profile") MultipartFile profile,
-                                                          @RequestParam(value = "templateKey", required = false) String templateKey) throws IOException {
+                                                          @RequestParam(value = "templateKey", required = false) String templateKey,
+                                                          @RequestParam(value = "minAgeYears", required = false) Integer minAgeYears,
+                                                          @RequestParam(value = "maxAgeYears", required = false) Integer maxAgeYears) throws IOException {
+        FormVersion.checkAgeRange(minAgeYears, maxAgeYears); // before anything is stored
         FormUploadService.DraftResult r = uploads.createDraft(template.getBytes(), profile.getBytes(), templateKey);
+        if (minAgeYears != null || maxAgeYears != null) versions.setAgeRange(r.version().getId(), minAgeYears, maxAgeYears);
         return ResponseEntity.status(HttpStatus.CREATED).body(new Dtos.AdminDraftDto(dto(r.version()), r.warnings()));
     }
 
@@ -75,6 +79,12 @@ public class AdminController {
     }
 
     /** Step 3: check with the engine and activate. 422 with the problems (draft stays a draft) when something is missing or invalid. */
+    /** The age range the form is meant for (advice for staff). Allowed in every status; both limits may be null. */
+    @PutMapping("/form-versions/{id}/age-range")
+    public Dtos.AdminFormVersionDto setAgeRange(@PathVariable("id") String id, @RequestBody Dtos.AgeRangeRequest body) {
+        return dto(versions.setAgeRange(id, body.minAgeYears(), body.maxAgeYears()));
+    }
+
     @PostMapping("/form-versions/{id}/activate")
     public Dtos.AdminActivationDto activate(@PathVariable("id") String id, @RequestBody(required = false) Dtos.ActivateRequest body) {
         boolean retireOthers = body != null && Boolean.TRUE.equals(body.retireOthers());
@@ -152,7 +162,8 @@ public class AdminController {
         int missing = v.missingValidity().size();
         return new Dtos.AdminFormVersionDto(v.getId(), v.getTemplateKey(), v.getStatus(), v.getCreatedAt(), v.getActivatedAt(),
                 v.getCreatedFrom(), v.getTemplateSha256(), v.getProfileSha256(), policies, missing,
-                v.isDraft() && missing == 0 && !policies.isEmpty(), policies.isEmpty() && !v.isDraft());
+                v.isDraft() && missing == 0 && !policies.isEmpty(), policies.isEmpty() && !v.isDraft(),
+                v.getMinAgeYears(), v.getMaxAgeYears());
     }
 
     private static Dtos.CatalogEntryDto dto(PolicyCatalogStore.Entry e) {

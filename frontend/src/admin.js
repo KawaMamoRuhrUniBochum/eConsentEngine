@@ -144,3 +144,20 @@ export const WITHDRAWAL_SLOTS = [
   { slot: 'PARTIAL', title: 'Teilwiderruf', help: 'Wird verwendet, wenn die Patientin / der Patient nur einzelne Bereiche widerruft.' },
   { slot: 'FULL', title: 'Vollständiger Widerruf', help: 'Wird verwendet, wenn alles widerrufen wird. Ohne diese Vorlage wird auch dann die Vorlage für den Teilwiderruf genutzt.' },
 ];
+
+/** Reads one age field: '' is no limit (null), otherwise a whole number 0..120, else undefined (invalid). */
+export function parseAgeField(text) {
+  const s = String(text ?? '').trim();
+  if (s === '') return null;
+  if (!/^\d{1,3}$/.test(s)) return undefined;
+  const n = Number(s);
+  return n >= 0 && n <= 120 ? n : undefined;
+}
+
+/** {min, max} from the two fields, or {problem}. */
+export function readAgeRange(minText, maxText) {
+  const min = parseAgeField(minText), max = parseAgeField(maxText);
+  if (min === undefined || max === undefined) return { problem: 'Das Alter muss eine ganze Zahl von 0 bis 120 sein, oder leer bleiben.' };
+  if (min != null && max != null && min > max) return { problem: '„Ab“ darf nicht größer sein als „bis“.' };
+  return { min, max };
+}

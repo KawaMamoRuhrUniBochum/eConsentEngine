@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AdminNav, Chip, ErrorPanel, PageTitle } from './Common.jsx';
-import { describeAdminError, versionStatusInfo } from './admin.js';
+import { describeAdminError, versionStatusInfo, readAgeRange } from './admin.js';
 import { formatDateTime, hashShort } from './staff.js';
 import { useLoad } from './useLoad.js';
 
@@ -10,6 +10,8 @@ export default function AdminVersions({ api }) {
   const [template, setTemplate] = useState(null);
   const [profile, setProfile] = useState(null);
   const [templateKey, setTemplateKey] = useState('');
+  const [minAge, setMinAge] = useState('');
+  const [maxAge, setMaxAge] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
   const [note, setNote] = useState('');
@@ -18,8 +20,10 @@ export default function AdminVersions({ api }) {
     e.preventDefault();
     setBusy(true);
     setFailure(null);
+    const age = readAgeRange(minAge, maxAge);
+    if (age.problem) { setFailure({ text: age.problem }); setBusy(false); return; }
     try {
-      const r = await api.adminCreateDraft(template, profile, templateKey.trim() || undefined);
+      const r = await api.adminCreateDraft(template, profile, templateKey.trim() || undefined, { minAgeYears: age.min, maxAgeYears: age.max });
       location.hash = `#/admin/versions/${encodeURIComponent(r.version.id)}`;
     } catch (err) {
       setFailure(describeAdminError(err));
@@ -50,6 +54,14 @@ export default function AdminVersions({ api }) {
             <input type="file" accept=".json,application/json" required onChange={(e) => setProfile(e.target.files?.[0] ?? null)} data-testid="up-profile" /></label>
           <label className="field"><span>Vorlagenschlüssel (nur nötig, wenn die Datei mehrere Vorlagen enthält)</span>
             <input type="text" value={templateKey} placeholder="Domäne;Name;Version" onChange={(e) => setTemplateKey(e.target.value)} data-testid="up-key" /></label>
+          <fieldset className="field" data-testid="up-age">
+            <legend>Für welches Alter ist das Formular gedacht? (optional, in ganzen Jahren)</legend>
+            <label>ab <input type="text" inputMode="numeric" size="4" value={minAge} onChange={(e) => setMinAge(e.target.value)} placeholder="z. B. 7" data-testid="up-min-age" /></label>
+            {' '}
+            <label>bis <input type="text" inputMode="numeric" size="4" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} placeholder="z. B. 11" data-testid="up-max-age" /></label>
+            <p className="muted">Leer lassen heißt: keine Grenze (Erwachsene: ab 18, kein „bis“). Das Personal sieht den Bereich bei der Formularwahl und
+              wird gewarnt, wenn das Alter nicht passt; gesperrt wird nichts.</p>
+          </fieldset>
           <button type="submit" className="btn primary" disabled={busy || !template || !profile} data-testid="up-submit">
             {busy ? 'Wird hochgeladen …' : 'Als Entwurf hochladen'}
           </button>

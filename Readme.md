@@ -138,12 +138,19 @@ The menu shows only what the signed-in role may use (see [Login, roles and audit
 
 ### Typical hospital workflow
 
-1. The nurse or study staff starts a session and hands over the tablet.
-2. The patient answers and signs, the tablet is handed back.
-3. The doctor or informing person countersigns immediately on the same tablet **or later**
+1. The nurse or study staff starts a session and hands over the tablet. Staff choose the form themselves (adult form, child or youth form, form for parents), according to age and custody. The staff screen shows the age range of each form and, when the birth date is known, warns if the form does not fit the age (advice only, nothing is blocked).
+2. The tablet first asks the person "Sind das Ihre Angaben?" with the name and birth date staff entered (or the lookup found). "Ja" continues; "Nein" shows "Bitte wenden Sie sich an das Personal" and nothing is saved. Without a name the question is skipped.
+3. The patient answers and signs, the tablet is handed back.
+4. The doctor or informing person countersigns immediately on the same tablet **or later**
    (**Einwilligungen**, filter "Wartet auf Gegenzeichnung").
    The patient's name field on the signing page is already filled with the name staff entered (or the lookup found); the patient checks it and may change it.
-4. The PDF is created automatically when the countersignature is saved. Print it or hand it out from the detail page.
+5. The PDF is created automatically when the countersignature is saved. Print it or hand it out from the detail page.
+
+### Age range and birth date
+
+* **Age range of a form (optional).** When a template and profile are uploaded (and later on the version page, in every status) the admin can enter "ab" and "bis" in whole years, for example 7 to 11, 12 to 17, ab 18. Either limit may be empty (= no limit); the ranges of different forms may overlap (a form for parents may cover 0 to 17). A copy of a version keeps the range. It is advice only: staff see the range in the form list and are warned when the person's age does not fit; nothing is blocked and the consent itself is not changed.
+* **Birth date.** Staff can type it ("Geburtsdatum", TT.MM.JJJJ) or take it from the patient lookup. It is stored with the session (`consent_session.patient_birth_date`, migration V5), shown on the tablet confirmation and used to calculate the age. It is optional. Like the name it can be read by anyone who has the tablet link (`GET /sessions/{id}/form`); do not hand the link around.
+* The first version only uses it for the confirmation and the age note; it is not sent to gICS or FHIR.
 
 ### States of a consent
 
@@ -630,7 +637,8 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `POST` | `/form-versions` | Upload and check template + profile (multipart). |
 | `POST` | `/form-versions/{id}/retire` | Retire a version. |
 | `GET` | `/admin/form-versions` | All versions (draft, active, retired) with policies and validity. |
-| `POST` | `/admin/form-drafts` | Upload template + profile as a draft (multipart). Lists policies, marks missing validity. |
+| `POST` | `/admin/form-drafts` | Upload template + profile as a draft (multipart; optional `minAgeYears`, `maxAgeYears`). Lists policies, marks missing validity. |
+| `PUT` | `/admin/form-versions/{id}/age-range` | Age range of a form in whole years, `{minAgeYears, maxAgeYears}`, either may be null (Admin, every status). `400` when from > to or outside 0 to 120. |
 | `PUT` | `/admin/form-versions/{id}/validity` | Enter validity (`rules`: code, durationYears, inclusiveEndDay) on a draft. |
 | `POST` | `/admin/form-versions/{id}/activate` | Check with the engine and activate (`retireOthers`, `rememberInCatalog`). `422` while a validity is missing. |
 | `POST` | `/admin/form-versions/{id}/copy` | New draft from an existing version, to change its validity. |
@@ -644,7 +652,7 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `PUT`, `DELETE` | `/admin/gics-withdrawal-templates/{slot}` | Upload (body = the exchange format file) / delete a withdrawal template (Admin). `422` with the reason if it is not a withdrawal template. |
 | `GET`, `PUT`, `DELETE` | `/admin/policy-validity` | Catalog of validity per policy code (`DELETE ?code=`). |
 | `GET`, `POST` | `/admin/policy-validity/export`, `/import` | Rules file in the format of `policy-validity-rules.json`. |
-| `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`). |
+| `POST` | `/sessions` | Staff start a session (`formVersionId`, `patientRef`, `organizationRef`, `patientName`, `institutionName`, optional `patientBirthDate` as `1980-02-29`). |
 | `GET` | `/sessions` | All sessions, newest first, with state `OPEN`, `EXPIRED`, `SUBMITTED`, `CANCELLED`. |
 | `GET` | `/sessions/{id}/form` | The form for the tablet (text blocks and questions, institution filled in). |
 | `POST` | `/sessions/{id}/submission` | The patient's answers and signature with an idempotency key. `201`, or `200` for a replay, or `422` with every problem. |

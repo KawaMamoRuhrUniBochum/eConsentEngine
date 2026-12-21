@@ -12,24 +12,34 @@ import java.util.List;
 public final class Dtos {
     private Dtos() { }
 
-    public record FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt) { }
+    public record FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt, Integer minAgeYears, Integer maxAgeYears) {
+        public FormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt) { this(id, templateKey, status, createdAt, null, null); }
+    }
 
     public record UploadResultDto(FormVersionDto version, int blocks, int questions,
                                   java.util.List<String> dryRuns, java.util.List<String> warnings) { }
 
+    /** patientBirthDate: ISO date (1980-02-29) or null. */
     public record StartSessionRequest(String formVersionId, String patientRef, String organizationRef,
-                               String patientName, String institutionName) { }
+                               String patientName, String institutionName, String patientBirthDate) {
+        public StartSessionRequest(String formVersionId, String patientRef, String organizationRef, String patientName, String institutionName) {
+            this(formVersionId, patientRef, organizationRef, patientName, institutionName, null);
+        }
+    }
 
     public record SessionDto(String sessionId, String formVersionId, Instant expiresAt) { }
 
     /** What the tablet renders. The blocks come in display order. */
     public record SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml,
-                          List<FormBlock> blocks, RevocationDto revocation, String patientName) {
+                          List<FormBlock> blocks, RevocationDto revocation, String patientName, String patientBirthDate) {
         public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks) {
-            this(sessionId, templateKey, headerHtml, titleHtml, blocks, null, null);
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, null, null, null);
         }
         public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks, RevocationDto revocation) {
-            this(sessionId, templateKey, headerHtml, titleHtml, blocks, revocation, null);
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, revocation, null, null);
+        }
+        public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks, RevocationDto revocation, String patientName) {
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, revocation, patientName, null);
         }
     }
 
@@ -81,7 +91,10 @@ public final class Dtos {
     public record AdminFormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt,
                                       Instant activatedAt, String createdFrom, String templateSha256, String profileSha256,
                                       List<PolicyValidityDto> policies, int missingCount, boolean readyToActivate,
-                                      boolean legacyRules) { }
+                                      boolean legacyRules, Integer minAgeYears, Integer maxAgeYears) { }
+
+    /** Both limits optional (null = no limit), whole years, inclusive. */
+    public record AgeRangeRequest(Integer minAgeYears, Integer maxAgeYears) { }
 
     public record AdminDraftDto(AdminFormVersionDto version, List<String> warnings) { }
 

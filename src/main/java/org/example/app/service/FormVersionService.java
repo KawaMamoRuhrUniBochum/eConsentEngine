@@ -65,6 +65,17 @@ public class FormVersionService {
         return v;
     }
 
+    /**
+     * Sets the age range (whole years, either limit may be null). Allowed in every status: it only advises staff which form
+     * suits which age and changes nothing about the consent itself.
+     */
+    public FormVersion setAgeRange(String id, Integer min, Integer max) {
+        FormVersion v = get(id);
+        v.setAgeRange(min, max);
+        store.save(v);
+        return v;
+    }
+
     /** DRAFT to ACTIVE. The caller has checked the version. */
     public FormVersion activate(String id) {
         FormVersion v = get(id);

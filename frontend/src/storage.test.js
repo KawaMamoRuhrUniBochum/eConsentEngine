@@ -47,6 +47,16 @@ describe('session memory', () => {
     expect(mem.getName()).toBe('Max');
   });
 
+  it('remembers that the person confirmed their details, per session', () => {
+    const store = fakeStore();
+    const a = createSessionMemory('s1', store);
+    expect(a.identityConfirmed()).toBe(false);
+    a.setIdentityConfirmed();
+    expect(createSessionMemory('s1', store).identityConfirmed()).toBe(true);
+    expect(createSessionMemory('s2', store).identityConfirmed()).toBe(false);
+    expect(createSessionMemory('s1', null).identityConfirmed()).toBe(false);
+  });
+
   it('works without storage and survives a storage that throws', () => {
     const none = createSessionMemory('s1', null);
     none.saveDraft({ Q1: 'YES' });

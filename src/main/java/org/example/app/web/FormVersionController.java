@@ -54,6 +54,6 @@ public class FormVersionController {
     }
 
     private static Dtos.FormVersionDto dto(org.example.app.domain.FormVersion v) {
-        return new Dtos.FormVersionDto(v.getId(), v.getTemplateKey(), v.getStatus(), v.getCreatedAt());
+        return new Dtos.FormVersionDto(v.getId(), v.getTemplateKey(), v.getStatus(), v.getCreatedAt(), v.getMinAgeYears(), v.getMaxAgeYears());
     }
 }

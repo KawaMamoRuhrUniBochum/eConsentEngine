@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildQuery, describeConsentStatus, fullName, germanDate, parseBirthDate } from './patients.js';
+import { ageYears, buildQuery, describeAgeNote, describeAgeRange, describeConsentStatus, fitsAge, fullName, germanDate, parseBirthDate } from './patients.js';
 
 describe('patient search helpers', () => {
   it('reads German and ISO birth dates and refuses impossible ones', () => {
@@ -67,5 +67,34 @@ describe('pre-check banner', () => {
     expect(describeConsentStatus({ checked: false, message: 'Prüfung nicht möglich: x' })).toEqual({ tone: 'muted', text: 'Prüfung nicht möglich: x', modules: [] });
     expect(describeConsentStatus({ checked: false }).text).toBe('Prüfung nicht möglich.');
     expect(describeConsentStatus(null)).toBeNull();
+  });
+});
+
+describe('age', () => {
+  const today = new Date(2026, 11, 21); // 21 Dec 2026
+  it('whole years, before and after the birthday', () => {
+    expect(ageYears('2019-12-21', today)).toBe(7);
+    expect(ageYears('2019-12-22', today)).toBe(6);
+    expect(ageYears('21.12.2008', today)).toBe(18);
+    expect(ageYears('2027-01-01', today)).toBeNull();
+    expect(ageYears('', today)).toBeNull();
+    expect(ageYears('31.02.1980', today)).toBeNull();
+  });
+  it('range text and fit', () => {
+    expect(describeAgeRange({ minAgeYears: 7, maxAgeYears: 11 })).toBe('7 bis 11 Jahre');
+    expect(describeAgeRange({ minAgeYears: 18, maxAgeYears: null })).toBe('ab 18 Jahren');
+    expect(describeAgeRange({ minAgeYears: null, maxAgeYears: 17 })).toBe('bis 17 Jahre');
+    expect(describeAgeRange({})).toBe('');
+    expect(fitsAge({ minAgeYears: 7, maxAgeYears: 11 }, 11)).toBe(true);
+    expect(fitsAge({ minAgeYears: 7, maxAgeYears: 11 }, 12)).toBe(false);
+    expect(fitsAge({ minAgeYears: 18 }, 40)).toBe(true);
+    expect(fitsAge({}, 5)).toBeNull();
+    expect(fitsAge({ minAgeYears: 7 }, null)).toBeNull();
+  });
+  it('the note warns only when the form does not fit', () => {
+    expect(describeAgeNote({ minAgeYears: 18 }, 9).tone).toBe('warn');
+    expect(describeAgeNote({ minAgeYears: 18 }, 9).text).toMatch(/9 Jahre alt.*ab 18 Jahren/);
+    expect(describeAgeNote({ minAgeYears: 18 }, 40)).toEqual({ tone: 'muted', text: 'Alter: 40 Jahre.' });
+    expect(describeAgeNote({ minAgeYears: 18 }, null)).toBeNull();
   });
 });

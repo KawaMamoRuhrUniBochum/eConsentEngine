@@ -59,7 +59,7 @@ export default function PatientSearch({ api, source, onPick }) {
       {result?.truncated && <p className="muted" data-testid="ps-truncated">Es gibt weitere Treffer. Bitte genauer suchen.</p>}
       {picked && (
         <p className="ok-text" role="status" data-testid="ps-picked">
-          Übernommen: <strong>{fullName(picked)}</strong>, geboren {germanDate(picked.birthDate)}. Bitte die Person am Tablet kurz mit den Angaben abgleichen.
+          Übernommen: <strong>{fullName(picked)}</strong>, geboren {germanDate(picked.birthDate)}. Das Tablet fragt die Person, ob diese Angaben stimmen.
         </p>
       )}
     </section>

@@ -95,6 +95,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     });
     const out = { sessionId: s.id, templateKey: FORM.templateKey, headerHtml: FORM.headerHtml, titleHtml: FORM.titleHtml, blocks };
     if (s.patientName) out.patientName = s.patientName;
+    if (s.patientBirthDate) out.patientBirthDate = s.patientBirthDate;
     if (s.revokesConsentId) {
       const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
       out.revocation = { originalConsentId: s.revokesConsentId, originalSignedAt: orig?.signedAt ?? null, acceptedModuleKeys: acceptedKeysOf(orig) };
@@ -192,7 +193,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     const missing = a.policies.filter((p) => p.durationYears == null).length;
     return { id: v.id, templateKey: v.templateKey, status: v.status, createdAt: v.createdAt, activatedAt: a.activatedAt ?? null, createdFrom: a.createdFrom,
       templateSha256: a.templateSha256, profileSha256: a.profileSha256, policies: a.policies, missingCount: missing,
-      readyToActivate: v.status === 'DRAFT' && missing === 0 && a.policies.length > 0, legacyRules: false };
+      readyToActivate: v.status === 'DRAFT' && missing === 0 && a.policies.length > 0, legacyRules: false, minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null };
   };
   const parts = (buf, ct) => {
     const b = /boundary=(.+)$/.exec(ct ?? '')?.[1];
@@ -257,10 +258,21 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
         const k = catalog.get(p.code);
         return { code: p.code, display: p.label, modules: p.modules ?? [], durationYears: k?.durationYears ?? null, inclusiveEndDay: k?.inclusiveEndDay ?? null, source: k ? 'CATALOG' : 'MISSING' };
       });
-      const v = { id, templateKey: FORM.templateKey, status: 'DRAFT', createdAt: iso() };
+      const num = (x) => (x === undefined || x === '' ? null : Number(x));
+      const lo = num(f.minAgeYears), hi = num(f.maxAgeYears);
+      if ((lo != null && (!Number.isInteger(lo) || lo < 0 || lo > 120)) || (hi != null && (!Number.isInteger(hi) || hi < 0 || hi > 120)) || (lo != null && hi != null && lo > hi)) return problem(res, 400, 'Bad Request', 'minAgeYears must not be greater than maxAgeYears (0 to 120)');
+      const v = { id, templateKey: FORM.templateKey, status: 'DRAFT', createdAt: iso(), minAgeYears: lo, maxAgeYears: hi };
       versions.push(v);
       adminInfo.set(id, { templateSha256: sha256(Buffer.from(f.template)), profileSha256: sha256(Buffer.from(f.profile)), policies: rows, activatedAt: null, createdFrom: null, templateText: f.template });
       return send(res, 201, { version: adminDto(v), warnings: [] });
+    }
+    if ((m = /^\/admin\/form-versions\/([^/]+)\/age-range$/.exec(path)) && req.method === 'PUT') {
+      const v = find(decodeURIComponent(m[1]));
+      if (!v) return problem(res, 404, 'Not Found', 'Form version not found: ' + m[1]);
+      const lo = body.minAgeYears ?? null, hi = body.maxAgeYears ?? null;
+      if ((lo != null && (!Number.isInteger(lo) || lo < 0 || lo > 120)) || (hi != null && (!Number.isInteger(hi) || hi < 0 || hi > 120)) || (lo != null && hi != null && lo > hi)) return problem(res, 400, 'Bad Request', 'minAgeYears must not be greater than maxAgeYears (0 to 120)');
+      v.minAgeYears = lo; v.maxAgeYears = hi;
+      return send(res, 200, adminDto(v));
     }
     if ((m = /^\/admin\/form-versions\/([^/]+)\/(validity|activate|retire|reactivate|copy|preview)$/.exec(path))) {
       const v = find(decodeURIComponent(m[1]));
@@ -302,7 +314,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       }
       if (action === 'copy' && req.method === 'POST') {
         const id = `fv-${++nextVersion}`;
-        const c = { id, templateKey: v.templateKey, status: 'DRAFT', createdAt: iso() };
+        const c = { id, templateKey: v.templateKey, status: 'DRAFT', createdAt: iso(), minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null };
         versions.push(c);
         adminInfo.set(id, { ...a, policies: a.policies.map((p) => ({ ...p, source: 'ENTERED' })), activatedAt: null, createdFrom: v.id });
         return send(res, 201, { version: adminDto(c), warnings: [] });
@@ -548,12 +560,13 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       if (req.method === 'GET' && path === '/form-versions') return send(res, 200, versions.filter((v) => v.status === 'ACTIVE'));
 
       if (req.method === 'POST' && path === '/sessions') {
-        const { formVersionId, patientRef, organizationRef, institutionName, patientName } = body;
+        const { formVersionId, patientRef, organizationRef, institutionName, patientName, patientBirthDate } = body;
+        if (patientBirthDate && !/^\d{4}-\d{2}-\d{2}$/.test(patientBirthDate)) return problem(res, 400, 'Bad Request', 'patientBirthDate must be a date like 1980-02-29');
         if (!versions.some((v) => v.id === formVersionId)) return problem(res, 404, 'Not Found', 'Unknown form version');
         if (!patientRef || !organizationRef || !institutionName) return problem(res, 400, 'Bad Request', 'patientRef, organizationRef and institutionName are required');
         const id = randomUUID();
         const expiresAt = new Date(Date.now() + (patientRef.endsWith('EXPIRED') ? -1000 : 60 * 60_000));
-        sessions.set(id, { id, formVersionId, patientRef, patientName: patientName ?? '', institutionName, createdAt: new Date(), expiresAt, consent: null, dropped: false, cancelled: false });
+        sessions.set(id, { id, formVersionId, patientRef, patientName: patientName ?? '', patientBirthDate: patientBirthDate || null, institutionName, createdAt: new Date(), expiresAt, consent: null, dropped: false, cancelled: false });
         log.starts.push(body);
         return send(res, 201, { sessionId: id, formVersionId, expiresAt: expiresAt.toISOString() });
       }

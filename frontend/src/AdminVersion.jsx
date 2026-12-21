@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AdminNav, Chip, ErrorPanel, PageTitle } from './Common.jsx';
 import Html from './Html.jsx';
-import { buildValidityRequest, canActivate, describeAdminError, describeValidity, missingRows, rowProblem, sourceInfo, toEditRows, versionStatusInfo } from './admin.js';
+import { buildValidityRequest, canActivate, readAgeRange, describeAdminError, describeValidity, missingRows, rowProblem, sourceInfo, toEditRows, versionStatusInfo } from './admin.js';
 import { formatDateTime } from './staff.js';
 import { useLoad } from './useLoad.js';
 
@@ -16,6 +16,8 @@ export default function AdminVersion({ api, id }) {
   const [retireOthers, setRetireOthers] = useState(true);
   const [remember, setRemember] = useState(true);
   const [preview, setPreview] = useState(null);
+  const [ageEdit, setAgeEdit] = useState(null); // {min, max} as typed, null: not edited
+  const [ageSaved, setAgeSaved] = useState(false);
 
   useEffect(() => { if (v && !dirty) setRows(toEditRows(v.policies)); }, [v, dirty]);
 
@@ -51,6 +53,15 @@ export default function AdminVersion({ api, id }) {
     if (r) location.hash = `#/admin/versions/${encodeURIComponent(r.version.id)}`;
   };
 
+  const saveAge = () => guard(async () => {
+    const age = readAgeRange(ageEdit.min, ageEdit.max);
+    if (age.problem) { setFailure({ text: age.problem }); return; }
+    await api.adminSetAgeRange(id, age.min, age.max);
+    setAgeEdit(null);
+    setAgeSaved(true);
+    await reload(true);
+  });
+
   const showPreview = () => guard(async () => setPreview(await api.adminPreview(id)));
 
   if (error) return <main className="page wide staffpage"><PageTitle>Formularversion</PageTitle><ErrorPanel info={describeAdminError(error)} onRetry={() => reload()} /></main>;
@@ -73,6 +84,24 @@ export default function AdminVersion({ api, id }) {
           {v.createdFrom ? ` · Kopie von ${v.createdFrom.slice(0, 8)}` : ''}</p>
         <p className="muted">SHA-256 Vorlage: <code>{v.templateSha256}</code><br />SHA-256 Profil: <code>{v.profileSha256}</code></p>
       </div>
+
+      <section aria-labelledby="age-h" className="panel" data-testid="age-range">
+        <h2 id="age-h">Alter</h2>
+        <p className="muted">Für welches Alter ist dieses Formular gedacht? Das Personal sieht den Bereich bei der Formularwahl und wird gewarnt, wenn das Alter der
+          Person nicht passt; gesperrt wird nichts. Leer heißt: keine Grenze. Die Angabe ist in jedem Zustand änderbar, sie ändert nichts an der Einwilligung selbst.</p>
+        {(() => {
+          const cur = ageEdit ?? { min: v.minAgeYears ?? '', max: v.maxAgeYears ?? '' };
+          const edit = (k) => (e) => { setAgeSaved(false); setAgeEdit({ ...cur, [k]: e.target.value }); };
+          return (
+            <div className="actions tight">
+              <label>ab <input type="text" inputMode="numeric" size="4" value={cur.min} onChange={edit('min')} data-testid="age-min" /></label>
+              <label>bis <input type="text" inputMode="numeric" size="4" value={cur.max} onChange={edit('max')} data-testid="age-max" /></label>
+              <button type="button" className="btn" disabled={busy || !ageEdit} onClick={saveAge} data-testid="age-save">Speichern</button>
+              {ageSaved && <span role="status" data-testid="age-saved">Gespeichert.</span>}
+            </div>
+          );
+        })()}
+      </section>
 
       <section aria-labelledby="val-h">
         <h2 id="val-h">Gültigkeit der Policies</h2>

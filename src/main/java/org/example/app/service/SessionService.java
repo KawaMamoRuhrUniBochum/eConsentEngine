@@ -62,6 +62,13 @@ public class SessionService {
 
     public ConsentSession start(String formVersionId, String patientRef, String organizationRef,
                                 String patientName, String institutionName) {
+        return start(formVersionId, patientRef, organizationRef, patientName, institutionName, null);
+    }
+
+    public ConsentSession start(String formVersionId, String patientRef, String organizationRef,
+                                String patientName, String institutionName, java.time.LocalDate patientBirthDate) {
+        if (patientBirthDate != null && (patientBirthDate.isAfter(java.time.LocalDate.now(clock)) || patientBirthDate.getYear() < 1900))
+            throw new IllegalArgumentException("patientBirthDate is not plausible: " + patientBirthDate);
         if (isBlank(patientRef)) throw new IllegalArgumentException("patientRef is required");
         if (isBlank(organizationRef)) throw new IllegalArgumentException("organizationRef is required");
         FormVersion version = formVersions.find(formVersionId)
@@ -71,7 +78,7 @@ public class SessionService {
         }
         Instant now = clock.instant();
         ConsentSession session = new ConsentSession(ids.get(), version.getId(), patientRef, organizationRef,
-                patientName, institutionName, now, now.plus(sessionTtl));
+                patientName, institutionName, now, now.plus(sessionTtl), null, patientBirthDate);
         sessions.save(session);
         return session;
     }
@@ -164,7 +171,7 @@ public class SessionService {
                 .orElseThrow(() -> new NotFoundException("Form version not found: " + original.getFormVersionId()));
         Instant now = clock.instant();
         ConsentSession session = new ConsentSession(ids.get(), version.getId(), originalSession.getPatientRef(), originalSession.getOrganizationRef(),
-                originalSession.getPatientName(), originalSession.getInstitutionName(), now, now.plus(sessionTtl), consentId);
+                originalSession.getPatientName(), originalSession.getInstitutionName(), now, now.plus(sessionTtl), consentId, originalSession.getPatientBirthDate());
         sessions.save(session);
         logger.info("Revocation session {} started for consent {}", session.getId(), consentId);
         return session;

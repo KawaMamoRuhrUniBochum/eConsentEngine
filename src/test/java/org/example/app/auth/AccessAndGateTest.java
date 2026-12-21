@@ -78,6 +78,7 @@ class AccessAndGateTest {
                 {"GET", "/swagger-ui/index.html", "y", "n", "n", "n"},
                 {"GET", "/v3/api-docs", "y", "n", "n", "n"},
                 {"GET", "/form-versions", "y", "y", "y", "n"},
+                {"PUT", "/admin/form-versions/1/age-range", "y", "n", "n", "n"},
                 {"POST", "/patients/search", "n", "y", "n", "n"},
                 {"POST", "/patients/consent-status", "n", "y", "n", "n"},
                 {"POST", "/consents/1/revocation", "n", "y", "n", "n"},

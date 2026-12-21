@@ -202,3 +202,5 @@ input.years { width: 5.5em; min-height: 44px; padding: 6px 10px; font-size: 1rem
 fieldset.roles { border: 1px solid var(--line); border-radius: 10px; margin: 8px 0 12px; padding: 6px 14px 10px; }
 fieldset.roles legend { font-weight: 700; padding: 0 6px; }
 fieldset.roles .check { display: flex; }
+
+.identity { font-size: 1.6rem; margin: 18px 0; }

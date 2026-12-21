@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createSessionMemory, staffMemory } from './storage.js';
 import PatientSearch from './PatientSearch.jsx';
-import { describeConsentStatus, fullName } from './patients.js';
+import { ageYears, describeAgeNote, describeAgeRange, describeConsentStatus, fullName, germanDate, parseBirthDate } from './patients.js';
 
 /** Staff side: pick a form version, enter the patient reference, start a session, hand over the tablet. */
 export default function StaffStart({ api, apiBase }) {
@@ -12,6 +12,7 @@ export default function StaffStart({ api, apiBase }) {
     formVersionId: saved.formVersionId ?? '',
     patientRef: '',
     patientName: '',
+    patientBirthDate: '', // as typed by staff (dd.mm.yyyy) or taken over from the lookup
     organizationRef: saved.organizationRef ?? 'Organization/',
     institutionName: saved.institutionName ?? '',
   });
@@ -54,8 +55,14 @@ export default function StaffStart({ api, apiBase }) {
     return () => { alive = false; clearTimeout(timer); };
   }, [api, f.patientRef, f.formVersionId]);
 
+  const birthIso = f.patientBirthDate.trim() ? parseBirthDate(f.patientBirthDate) : null;
+  const birthProblem = f.patientBirthDate.trim() !== '' && !birthIso;
+  const age = birthIso ? ageYears(birthIso) : null;
+  const chosen = (versions ?? []).find((x) => x.id === f.formVersionId);
+  const ageNote = chosen ? describeAgeNote(chosen, age) : null;
+
   const set = (k) => (e) => setF((cur) => ({ ...cur, [k]: e.target.value }));
-  const complete = f.formVersionId && f.patientRef.trim() && f.organizationRef.trim() && f.institutionName.trim();
+  const complete = f.formVersionId && f.patientRef.trim() && f.organizationRef.trim() && f.institutionName.trim() && !birthProblem;
 
   const start = async (e) => {
     e.preventDefault();
@@ -67,6 +74,7 @@ export default function StaffStart({ api, apiBase }) {
         patientRef: f.patientRef.trim(),
         organizationRef: f.organizationRef.trim(),
         patientName: f.patientName.trim(),
+        ...(birthIso ? { patientBirthDate: birthIso } : {}),
         institutionName: f.institutionName.trim(),
       });
       staffMemory.save({ formVersionId: f.formVersionId, organizationRef: f.organizationRef.trim(), institutionName: f.institutionName.trim() });
@@ -106,16 +114,17 @@ export default function StaffStart({ api, apiBase }) {
       )}
 
       {lookup.enabled && (
-        <PatientSearch api={api} source={lookup.source} onPick={(p) => setF((cur) => ({ ...cur, patientRef: p.patientRef, patientName: fullName(p) }))} />
+        <PatientSearch api={api} source={lookup.source} onPick={(p) => setF((cur) => ({ ...cur, patientRef: p.patientRef, patientName: fullName(p), patientBirthDate: p.birthDate ? germanDate(p.birthDate) : '' }))} />
       )}
 
       <form onSubmit={start} className="panel form-grid">
         <label className="field">
           <span>Formularversion</span>
           <select value={f.formVersionId} onChange={set('formVersionId')} disabled={!versions?.length}>
-            {(versions ?? []).map((v) => <option key={v.id} value={v.id}>{v.templateKey}</option>)}
+            {(versions ?? []).map((v) => <option key={v.id} value={v.id}>{v.templateKey}{describeAgeRange(v) ? ` (${describeAgeRange(v)})` : ''}</option>)}
           </select>
         </label>
+        {ageNote && <p className={ageNote.tone === 'warn' ? 'warn' : 'muted'} role="status" data-testid="age-note" data-tone={ageNote.tone}>{ageNote.text}</p>}
         <label className="field">
           <span>Patientenreferenz</span>
           <input value={f.patientRef} onChange={set('patientRef')} placeholder="Patient/123456" autoComplete="off" />
@@ -134,6 +143,11 @@ export default function StaffStart({ api, apiBase }) {
           <span>Name der Patientin / des Patienten (optional, füllt das Namensfeld vor)</span>
           <input value={f.patientName} onChange={set('patientName')} autoComplete="off" />
         </label>
+        <label className="field">
+          <span>Geburtsdatum (TT.MM.JJJJ; erscheint bei der Bestätigung am Tablet und prüft das Alter)</span>
+          <input value={f.patientBirthDate} onChange={set('patientBirthDate')} placeholder="29.02.1980" autoComplete="off" data-testid="staff-birth" />
+        </label>
+        {birthProblem && <p className="warn" role="alert" data-testid="birth-problem">Das Geburtsdatum ist kein gültiges Datum (zum Beispiel 29.02.1980).</p>}
         <label className="field">
           <span>Einrichtung (Referenz)</span>
           <input value={f.organizationRef} onChange={set('organizationRef')} placeholder="Organization/hospital-123" autoComplete="off" />

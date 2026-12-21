@@ -1,6 +1,7 @@
 package org.example.app.domain;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * One patient at the tablet. Pins the form version, so a later change of the active form
@@ -17,6 +18,7 @@ public final class ConsentSession {
     private final Instant createdAt;
     private final Instant expiresAt;
     private final String revokesConsentId;
+    private final LocalDate patientBirthDate;
     private volatile SessionStatus status = SessionStatus.OPEN;
 
     public ConsentSession(String id, String formVersionId, String patientRef, String organizationRef,
@@ -28,6 +30,14 @@ public final class ConsentSession {
     public ConsentSession(String id, String formVersionId, String patientRef, String organizationRef,
                           String patientName, String institutionName, Instant createdAt, Instant expiresAt,
                           String revokesConsentId) {
+        this(id, formVersionId, patientRef, organizationRef, patientName, institutionName, createdAt, expiresAt, revokesConsentId, null);
+    }
+
+    /** @param patientBirthDate from the hospital system or entered by staff; null when unknown. The patient never types it. */
+    public ConsentSession(String id, String formVersionId, String patientRef, String organizationRef,
+                          String patientName, String institutionName, Instant createdAt, Instant expiresAt,
+                          String revokesConsentId, LocalDate patientBirthDate) {
+        this.patientBirthDate = patientBirthDate;
         this.id = id;
         this.formVersionId = formVersionId;
         this.patientRef = patientRef;
@@ -45,6 +55,7 @@ public final class ConsentSession {
     public String getOrganizationRef() { return organizationRef; }
     public String getPatientName() { return patientName; }
     public String getInstitutionName() { return institutionName; }
+    public LocalDate getPatientBirthDate() { return patientBirthDate; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getExpiresAt() { return expiresAt; }
     /** The consent this session withdraws (Widerruf), or null for an ordinary consent session. */

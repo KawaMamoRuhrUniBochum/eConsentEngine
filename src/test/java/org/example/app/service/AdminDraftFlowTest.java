@@ -232,4 +232,31 @@ class AdminDraftFlowTest {
         catalog.delete(OLD);
         assertThrows(NotFoundException.class, () -> catalog.delete(OLD));
     }
+
+    @Test
+    @DisplayName("the age range: optional limits, any status, a copy keeps it, wrong values are refused")
+    void ageRange() {
+        FormVersion d = draftWithOldKnown();
+        assertNull(d.getMinAgeYears());
+        assertTrue(d.fitsAge(3) && d.fitsAge(90), "no range: fits every age");
+        versions.setAgeRange(d.getId(), 7, 11);
+        assertEquals(7, versions.get(d.getId()).getMinAgeYears());
+        assertEquals(11, versions.get(d.getId()).getMaxAgeYears());
+        FormVersion v = versions.get(d.getId());
+        assertFalse(v.fitsAge(6));
+        assertTrue(v.fitsAge(7) && v.fitsAge(11));
+        assertFalse(v.fitsAge(12));
+        versions.setAgeRange(d.getId(), 18, null);
+        assertTrue(versions.get(d.getId()).fitsAge(18) && versions.get(d.getId()).fitsAge(99));
+        assertFalse(versions.get(d.getId()).fitsAge(17));
+        assertThrows(IllegalArgumentException.class, () -> versions.setAgeRange(d.getId(), 12, 7));
+        assertThrows(IllegalArgumentException.class, () -> versions.setAgeRange(d.getId(), -1, 7));
+        assertThrows(IllegalArgumentException.class, () -> versions.setAgeRange(d.getId(), 0, 121));
+        versions.setAgeRange(d.getId(), 7, 11);
+        FormVersion copy = service.copyToDraft(d.getId()).version();
+        assertEquals(7, copy.getMinAgeYears());
+        assertEquals(11, copy.getMaxAgeYears());
+        versions.setAgeRange(d.getId(), null, null);
+        assertNull(versions.get(d.getId()).getMaxAgeYears());
+    }
 }
