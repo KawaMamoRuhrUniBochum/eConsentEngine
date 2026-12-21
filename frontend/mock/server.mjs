@@ -42,7 +42,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     ['GET', /^\/sessions\/[^/]+\/form$/, null], ['POST', /^\/sessions\/[^/]+\/submission$/, null],
     ['POST', /^\/sessions$/, ['STAFF']], ['GET', /^\/sessions$/, ['STAFF', 'DOCTOR']], ['POST', /^\/sessions\/[^/]+\/cancel$/, ['STAFF']],
     ['POST', /^\/consents\/[^/]+\/revocation$/, ['STAFF']],
-    ['GET', /^\/patients\/config$/, ['STAFF']], ['POST', /^\/patients\/search$/, ['STAFF']],
+    ['GET', /^\/patients\/config$/, ['STAFF']], ['POST', /^\/patients\/search$/, ['STAFF']], ['POST', /^\/patients\/consent-status$/, ['STAFF']],
     ['GET', /^\/form-versions$/, ['STAFF', 'DOCTOR', 'ADMIN']],
     ['GET', /^\/consents(\/[^/]+(\/(document|fhir|pdf|pdf\/info))?)?$/, ['STAFF', 'DOCTOR', 'AUDITOR']],
     ['POST', /^\/consents\/[^/]+\/countersignature$/, ['DOCTOR']], ['POST', /^\/documents\/verify$/, ['STAFF', 'DOCTOR', 'AUDITOR']],
@@ -58,6 +58,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
   const meDto = (u, csrf) => ({ username: u.username, displayName: u.displayName, roles: u.roles, csrfToken: csrf, mustChangePassword: u.mustChangePassword, mode: 'local' });
 
   const searches = []; // bodies of the patient searches, for the tests
+  const precheckCalls = []; // bodies of the pre-check requests, for the tests
   const deliveryState = { target: delivery, down: false, records: new Map() };
   const versions = [{ id: 'fv-1', templateKey: FORM.templateKey, status: 'ACTIVE', createdAt: new Date().toISOString() }];
   // ---- admin state: every version also has policies/validity; the tablet list only shows ACTIVE ones ----
@@ -520,6 +521,16 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
           .map((p) => ({ ...p, patientRef: 'Patient/' + p.patientId }));
         return send(res, 200, { patients: hits, truncated: false });
       }
+      // ---- pre-check: what the delivery target (gICS) already holds. Patient/4711 valid, Patient/4712 invalid, Patient/DOWN unreachable, others none ----
+      if (path === '/patients/consent-status' && req.method === 'POST') {
+        if (!body.patientRef || !body.formVersionId) return problem(res, 400, 'Bad Request', 'patientRef and formVersionId are required');
+        if (!versions.some((v) => v.id === body.formVersionId)) return problem(res, 404, 'Not Found', `Form version not found: ${body.formVersionId}`);
+        precheckCalls.push(body);
+        if (body.patientRef === 'Patient/DOWN') return send(res, 200, { checked: false, state: null, target: 'gics', message: 'Prüfung nicht möglich: gICS refused the connection' });
+        if (body.patientRef === 'Patient/4711') return send(res, 200, { checked: true, state: 'VALID', target: 'gics', templateKey: FORM.templateKey, signedAt: '2026-12-18T10:00:00Z', qualityType: 'not_checked', accepted: 2, declined: 1, withdrawn: 0 });
+        if (body.patientRef === 'Patient/4712') return send(res, 200, { checked: true, state: 'INVALID', target: 'gics', templateKey: FORM.templateKey, signedAt: '2026-11-02T09:00:00Z', qualityType: 'invalidated', accepted: 3, declined: 0, withdrawn: 0 });
+        return send(res, 200, { checked: true, state: 'NONE', target: 'gics', accepted: 0, declined: 0, withdrawn: 0 });
+      }
       if ((m = /^\/consents\/([^/]+)\/revocation$/.exec(path)) && req.method === 'POST') {
         const hit = consentList().find((x) => x.c.id === decodeURIComponent(m[1]));
         if (!hit) return problem(res, 404, 'Not Found', `Consent not found: ${m[1]}`);
@@ -680,6 +691,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     users,
     /** Test helper: a complete (countersigned) consent for the given patient. */
     searches,
+    precheckCalls,
     seedComplete: (patientRef, patientName = '') => {
       const id = randomUUID();
       const sess = { id, formVersionId: 'fv-1', patientRef, patientName, institutionName: 'Test', createdAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), consent: null, dropped: false, cancelled: false };

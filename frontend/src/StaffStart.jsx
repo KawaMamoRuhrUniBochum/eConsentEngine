@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createSessionMemory, staffMemory } from './storage.js';
 import PatientSearch from './PatientSearch.jsx';
-import { fullName } from './patients.js';
+import { describeConsentStatus, fullName } from './patients.js';
 
 /** Staff side: pick a form version, enter the patient reference, start a session, hand over the tablet. */
 export default function StaffStart({ api, apiBase }) {
@@ -38,6 +38,21 @@ export default function StaffStart({ api, apiBase }) {
     api.patientConfig?.().then((c) => alive && setLookup({ enabled: Boolean(c?.enabled), source: c?.source ?? '' })).catch(() => {});
     return () => { alive = false; };
   }, [api]);
+
+  // Pre-check: is there already a consent of this patient for this form? Advice only, a failure never blocks the start.
+  const [precheck, setPrecheck] = useState(null);
+  useEffect(() => {
+    const ref = f.patientRef.trim();
+    setPrecheck(null);
+    if (ref.length < 3 || !f.formVersionId || !api.consentStatus) return undefined;
+    let alive = true;
+    const timer = setTimeout(() => {
+      api.consentStatus(ref, f.formVersionId)
+        .then((r) => alive && setPrecheck(describeConsentStatus(r)))
+        .catch((e) => alive && e?.kind !== 'unauthenticated' && setPrecheck({ tone: 'muted', text: 'Prüfung nicht möglich.' }));
+    }, 400);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [api, f.patientRef, f.formVersionId]);
 
   const set = (k) => (e) => setF((cur) => ({ ...cur, [k]: e.target.value }));
   const complete = f.formVersionId && f.patientRef.trim() && f.organizationRef.trim() && f.institutionName.trim();
@@ -105,6 +120,9 @@ export default function StaffStart({ api, apiBase }) {
           <span>Patientenreferenz</span>
           <input value={f.patientRef} onChange={set('patientRef')} placeholder="Patient/123456" autoComplete="off" />
         </label>
+        {precheck && (
+          <p className={precheck.tone === 'warn' ? 'warn' : 'muted'} role="status" data-testid="precheck" data-tone={precheck.tone}>{precheck.text}</p>
+        )}
         <label className="field">
           <span>Name der Patientin / des Patienten (optional, füllt das Namensfeld vor)</span>
           <input value={f.patientName} onChange={set('patientName')} autoComplete="off" />

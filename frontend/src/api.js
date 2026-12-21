@@ -131,6 +131,8 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
     patientConfig: async () => { try { return (await request('GET', '/patients/config')).data ?? { enabled: false }; } catch (e) { if (e?.kind === 'unauthenticated') throw e; return { enabled: false }; } },
     /** body: {caseNumber} or {familyName, givenName?, birthDate 'YYYY-MM-DD'}. Resolves {patients:[{patientId, patientRef, caseNumber, familyName, givenName, birthDate, sex}], truncated}. */
     searchPatients: async (body) => (await request('POST', '/patients/search', body)).data,
+    /** Pre-check, advice only. Resolves {checked, state NONE|VALID|INVALID, target, signedAt, accepted, declined, withdrawn, message}; checked=false means "could not look". */
+    consentStatus: async (patientRef, formVersionId) => (await request('POST', '/patients/consent-status', { patientRef, formVersionId })).data,
     /** Staff start the Widerruf of a complete consent. Resolves {sessionId, formVersionId, expiresAt}. */
     startRevocation: async (consentId) => (await request('POST', `/consents/${encodeURIComponent(consentId)}/revocation`)).data,
     startSession: async (body) => (await request('POST', '/sessions', body)).data,

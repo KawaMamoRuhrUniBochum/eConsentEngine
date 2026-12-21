@@ -168,8 +168,10 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         return out;
     }
 
-    String signerId(DeliveryPayload p) {
-        String id = p.patientRef() == null ? "" : p.patientRef().trim();
+    String signerId(DeliveryPayload p) { return signerId(p.patientRef()); }
+
+    String signerId(String patientRef) {
+        String id = patientRef == null ? "" : patientRef.trim();
         String prefix = s.signerIdStripPrefix();
         if (prefix != null && !prefix.isEmpty() && id.startsWith(prefix)) id = id.substring(prefix.length());
         return id;
@@ -265,6 +267,89 @@ public final class GicsSoapTarget extends HttpTargetSupport {
     }
 
     private static String unesc(String s) { return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"); }
+
+    /** Quality types of gICS that make a consent invalid (the user's domain: invalidated, checked_major_faults); the configured invalidating type always counts. */
+    private static final java.util.Set<String> INVALID_QC = java.util.Set.of("invalidated", "checked_major_faults");
+
+    /**
+     * Read only: getCurrentConsentForSignerIdsAndCT (the newest consent of the patient for this template, any version).
+     * A withdrawal is a consent of another (REVOCATION) template, so a partial withdrawal is not visible here; a complete one is
+     * (the original consent is then invalidated, see {@link Revocation}).
+     */
+    @Override
+    public ExistingConsent existingConsent(String patientRef, String templateKey) throws DeliveryException {
+        String signer = signerId(patientRef);
+        if (signer.isEmpty()) throw new DeliveryException("The patient reference is empty, gICS needs a signer id", false);
+        String[] t = split(templateKey, "template " + templateKey);
+        StringBuilder x = new StringBuilder(512);
+        x.append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:cm2=\"").append(NS).append("\">")
+                .append("<soapenv:Header/><soapenv:Body><cm2:getCurrentConsentForSignerIdsAndCT><consentTemplateKey>");
+        key(x, t);
+        x.append("</consentTemplateKey><signerIds><id>").append(esc(signer)).append("</id><idType>").append(esc(s.signerIdType()))
+                .append("</idType></signerIds><ignoreVersionNumber>true</ignoreVersionNumber><useAliases>false</useAliases>")
+                .append("</cm2:getCurrentConsentForSignerIdsAndCT></soapenv:Body></soapenv:Envelope>");
+        HttpRequest req = request(baseUrl + s.servicePath())
+                .header("Content-Type", "text/xml; charset=utf-8").header("SOAPAction", "\"\"").header("Accept", "text/xml")
+                .POST(HttpRequest.BodyPublishers.ofString(x.toString())).build();
+        HttpResponse<String> res = send(req);
+        String fault = faultOf(res.body());
+        if (fault != null) throw new DeliveryException("gICS: " + fault, false);
+        if (res.statusCode() < 200 || res.statusCode() >= 300) throw new DeliveryException("gICS answered " + res.statusCode() + ": " + shorten(res.body()), retryable(res.statusCode()));
+        return parseExisting(res.body());
+    }
+
+    static ExistingConsent parseExisting(String body) throws DeliveryException {
+        org.w3c.dom.Document d;
+        try {
+            var f = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            f.setNamespaceAware(true);
+            f.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            d = f.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new DeliveryException("gICS answered with something that is not XML", false);
+        }
+        org.w3c.dom.Element ret = descendant(d.getDocumentElement(), "return");
+        if (ret == null) return ExistingConsent.none();
+        org.w3c.dom.Element key = first(ret, "key");
+        org.w3c.dom.Element tk = key == null ? null : first(key, "consentTemplateKey");
+        String found = tk == null ? null : text(tk, "domainName") + ";" + text(tk, "name") + ";" + text(tk, "version");
+        String signed = key == null ? null : text(key, "consentDate");
+        org.w3c.dom.Element qc = first(ret, "qualityControl");
+        String qcType = qc == null ? null : text(qc, "type");
+        java.util.Map<String, String> states = new java.util.TreeMap<>();
+        org.w3c.dom.Element ms = first(ret, "moduleStates");
+        if (ms != null) {
+            org.w3c.dom.NodeList entries = ms.getChildNodes();
+            for (int i = 0; i < entries.getLength(); i++) {
+                if (!(entries.item(i) instanceof org.w3c.dom.Element e) || !"entry".equals(e.getLocalName())) continue;
+                org.w3c.dom.Element k = first(e, "key"), v = first(e, "value");
+                if (k == null || v == null) continue;
+                String status = text(v, "consentState");
+                states.put(text(k, "name"), status == null ? "" : status);
+            }
+        }
+        boolean invalid = qcType != null && INVALID_QC.contains(qcType.trim().toLowerCase(java.util.Locale.ROOT));
+        if (!invalid && states.values().stream().anyMatch("INVALIDATED"::equals) && states.values().stream().allMatch(v -> "INVALIDATED".equals(v) || v.isEmpty())) invalid = true;
+        return new ExistingConsent(invalid ? ExistingConsent.INVALID : ExistingConsent.VALID, found, signed, qcType, states);
+    }
+
+    private static org.w3c.dom.Element descendant(org.w3c.dom.Element parent, String local) {
+        org.w3c.dom.NodeList nl = parent.getElementsByTagNameNS("*", local);
+        return nl.getLength() == 0 ? null : (org.w3c.dom.Element) nl.item(0);
+    }
+
+    /** Direct child only: the answer has several elements called key (consent key, module keys) at different depths. */
+    private static org.w3c.dom.Element first(org.w3c.dom.Element parent, String local) {
+        for (org.w3c.dom.Node n = parent.getFirstChild(); n != null; n = n.getNextSibling())
+            if (n instanceof org.w3c.dom.Element e && local.equals(e.getLocalName() != null ? e.getLocalName() : e.getNodeName())) return e;
+        return null;
+    }
+
+    private static String text(org.w3c.dom.Element parent, String local) {
+        org.w3c.dom.Element e = first(parent, local);
+        return e == null ? null : e.getTextContent().trim();
+    }
 
     @Override
     public String ping() throws DeliveryException {

@@ -12,6 +12,9 @@ public interface DeliveryTarget {
     /** Sends one consent. Returns a short reference of what was created (for the admin page), may be empty. */
     String deliver(DeliveryPayload payload) throws DeliveryException;
 
+    /** Reads (never writes) the current consent of a patient for a template. null: this target cannot say. */
+    default ExistingConsent existingConsent(String patientRef, String templateKey) throws DeliveryException { return null; }
+
     /** Checks that the server answers. Returns a short message. */
     String ping() throws DeliveryException;
 }

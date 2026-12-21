@@ -33,3 +33,23 @@ export function buildQuery({ caseNumber, familyName, givenName, birthDate }) {
   const g = (givenName ?? '').trim();
   return { body: { familyName: f, ...(g ? { givenName: g } : {}), birthDate: iso } };
 }
+
+/** The date part of an ISO time ("2026-12-18T10:00:00Z" -> 18.12.2026). */
+export function germanDateOf(isoTime) {
+  return germanDate(String(isoTime ?? '').slice(0, 10));
+}
+
+/**
+ * The advice banner of the pre-check ("is there already a consent?") from the answer of POST /patients/consent-status.
+ * Returns {tone: 'ok'|'warn'|'muted', text}; advice only, it never blocks anything.
+ */
+export function describeConsentStatus(r) {
+  if (!r) return null;
+  if (!r.checked) return { tone: 'muted', text: r.message || 'Prüfung nicht möglich.' };
+  const where = r.target === 'gics' ? 'in gICS' : r.target === 'fhir' ? 'auf dem FHIR-Server' : 'im Zielsystem';
+  if (r.state === 'NONE') return { tone: 'ok', text: `Für diese Person liegt ${where} noch keine Einwilligung zu diesem Formular vor.` };
+  const when = germanDateOf(r.signedAt);
+  const answers = `${r.accepted ?? 0} zugestimmt, ${r.declined ?? 0} abgelehnt${r.withdrawn ? `, ${r.withdrawn} widerrufen` : ''}`;
+  if (r.state === 'INVALID') return { tone: 'ok', text: `Die vorhandene Einwilligung vom ${when} ist ${where} nicht mehr gültig (zum Beispiel vollständig widerrufen). Eine neue Einwilligung ist möglich.` };
+  return { tone: 'warn', text: `Es liegt ${where} bereits eine gültige Einwilligung vom ${when} vor (${answers}). Bitte prüfen Sie, ob wirklich eine neue nötig ist.` };
+}

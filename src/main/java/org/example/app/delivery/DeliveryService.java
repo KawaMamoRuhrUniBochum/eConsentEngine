@@ -181,6 +181,11 @@ public class DeliveryService {
         return target.ping();
     }
 
+    /** Advice for staff: does the target already hold a consent of this patient for this template? null: switched off or not supported. */
+    public ExistingConsent existingConsent(String patientRef, String templateKey) throws DeliveryException {
+        return target == null ? null : target.existingConsent(patientRef, templateKey);
+    }
+
     public List<View> list() {
         if (target == null) return List.of();
         List<View> out = new ArrayList<>();

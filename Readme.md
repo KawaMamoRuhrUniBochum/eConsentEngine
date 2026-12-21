@@ -19,7 +19,7 @@ as proof of what was signed.
 3. [Quick start](#quick-start)
 4. [Using the system](#using-the-system)
 5. [Configuration](#configuration)
-   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect); [patient lookup](#patient-lookup-in-the-hospital-system-hl7-v2-via-mirth-connect--nexus-is); [Widerruf](#revocation-widerruf))
+   (storage: [PostgreSQL](#storage-memory-or-postgresql); [login and roles](#login-roles-and-audit-log); [Keycloak](#login-with-keycloak-openid-connect); [patient lookup](#patient-lookup-in-the-hospital-system-hl7-v2-via-mirth-connect--nexus-is); [pre-check](#pre-check-is-there-already-a-consent); [Widerruf](#revocation-widerruf))
 6. [Electronic seal and PDF](#electronic-seal-and-pdf)
 7. [Administration: form versions and policy validity](#administration-form-versions-and-policy-validity)
 8. [Delivery to a FHIR server or to gICS](#delivery-to-a-fhir-server-or-to-gics)
@@ -375,6 +375,22 @@ Hits are shown on the screen and are not stored; only what staff pick ends up in
 **Status of the tests.** The query message, the answer parser, the MLLP framing (including timeouts, closed connections and character sets) and the search screen were tested against a *fake* engine and a fake HL7 answer written for this project.
 It has not been tried against a real Mirth, Nexus IS or KIS: every site answers a little differently (field positions, identifier types, character set), and the settings above exist for that reason. Try it first with a test patient and send the engine's raw answer if something does not show.
 
+## Pre-check: is there already a consent?
+
+When staff enter the patient reference on "Einwilligung starten", a note under the reference tells them what the delivery target already holds for this patient and the chosen form. It is **advice only**: it never blocks the start (a new consent can be right after a Widerruf or for a new form version).
+
+| Note | Meaning |
+|---|---|
+| green "noch keine Einwilligung" | gICS holds no consent of this template for the patient |
+| yellow "bereits eine gültige Einwilligung vom …" | a valid consent exists (date, number of accepted / declined modules) |
+| green "nicht mehr gültig" | the consent exists but is invalidated in gICS (for example after a complete Widerruf) |
+| grey "Prüfung nicht möglich" | gICS is down, the target is `none`/`fhir`, or the answer was an error; staff can go on |
+
+* Only for `econsent.delivery.target=gics`. It uses the read-only SOAP call `getCurrentConsentForSignerIdsAndCT` (any version of the template, the patient reference becomes the signer id with the same `signer-id-type` / `signer-id-strip-prefix` as the delivery). Nothing is written.
+* A consent counts as invalid when its quality type is `invalidated` or `checked_major_faults`.
+* `POST /patients/consent-status` (body `{patientRef, formVersionId}`, role STAFF) is a POST so that the reference does not appear in an address or proxy log.
+* Not tried against a real gICS by the author: the request and the answer follow your `gicsService.xml`; the first real check should be compared with the gICS web (Consents list).
+
 ## Revocation (Widerruf)
 
 A patient may withdraw a consent completely or only some of its modules. The withdrawal is handled like the consent itself, so there is
@@ -604,6 +620,7 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `POST` | `/admin/users/{id}/password`, `/unlock` | Set a start password (user must change it) / unlock (Admin). |
 | `GET` | `/admin/audit?from=&to=&actor=&action=&outcome=&limit=&offset=` | Audit log, newest first (Admin, Auditor). `action` may end with `*`. |
 | `GET` | `/form-versions` | Active form versions. |
+| `POST` | `/patients/consent-status` | Pre-check (Staff): body `{patientRef, formVersionId}`; answer `{checked, state NONE\|VALID\|INVALID, signedAt, accepted, declined, withdrawn, message}`; `checked=false` when the target cannot be asked. See [Pre-check](#pre-check-is-there-already-a-consent). |
 | `POST` | `/consents/{id}/revocation` | Start a Widerruf session for a complete consent (Staff). `201` like `POST /sessions`; `409` see [Revocation](#revocation-widerruf). |
 | `POST` | `/form-versions` | Upload and check template + profile (multipart). |
 | `POST` | `/form-versions/{id}/retire` | Retire a version. |
@@ -761,7 +778,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 * With `econsent.storage=memory` the delivery queue and the consents are lost on restart. With `postgres` they survive: the queue continues where it stopped, and complete consents without a record are queued at the start.
 * The gICS delivery uses SOAP and was tested against a gICS in Docker. gICS refuses a second identical consent ("already exists"); that answer counts as delivered.
 * Delivery secrets belong in environment variables.
-* The patient lookup speaks HL7 v2 (QBP^Q22 over MLLP) only and was not tried against a real engine; FHIR `Patient` search, IHE PIX and a direct KIS connection are not built. A gICS pre-check (is there already a consent?) is not built either.
+* The patient lookup speaks HL7 v2 (QBP^Q22 over MLLP) only and was not tried against a real engine; FHIR `Patient` search, IHE PIX and a direct KIS connection are not built. The pre-check (is there already a consent?) only reads the current consent of one template; it does not see a *partial* Widerruf, because that is a consent of the withdrawal template (a complete Widerruf is seen: the original consent is invalidated).
 * Revocation is built as a new consent with changed answers (see [Revocation](#revocation-widerruf)); a partial restart of a withdrawn consent, legal representatives, interpreters and minors are not modelled.
 * Two site-specific placeholders of the MII text (biobank details) are still blank.
 * The legal level of the signature is a *simple* electronic signature on a tablet plus an institutional seal. Whether this is

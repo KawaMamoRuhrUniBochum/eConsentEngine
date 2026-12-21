@@ -79,6 +79,7 @@ class AccessAndGateTest {
                 {"GET", "/v3/api-docs", "y", "n", "n", "n"},
                 {"GET", "/form-versions", "y", "y", "y", "n"},
                 {"POST", "/patients/search", "n", "y", "n", "n"},
+                {"POST", "/patients/consent-status", "n", "y", "n", "n"},
                 {"POST", "/consents/1/revocation", "n", "y", "n", "n"},
                 {"GET", "/patients/config", "n", "y", "n", "n"},
         };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildQuery, fullName, germanDate, parseBirthDate } from './patients.js';
+import { buildQuery, describeConsentStatus, fullName, germanDate, parseBirthDate } from './patients.js';
 
 describe('patient search helpers', () => {
   it('reads German and ISO birth dates and refuses impossible ones', () => {
@@ -27,5 +27,34 @@ describe('patient search helpers', () => {
     expect(buildQuery({ familyName: 'Müller', birthDate: '31.02.1980' }).problem).toMatch(/29.02.1980/);
     expect(buildQuery({ familyName: ' Müller ', givenName: ' ', birthDate: '29.02.1980' })).toEqual({ body: { familyName: 'Müller', birthDate: '1980-02-29' } });
     expect(buildQuery({ familyName: 'Müller', givenName: 'Anna', birthDate: '29.02.1980' }).body.givenName).toBe('Anna');
+  });
+});
+
+describe('pre-check banner', () => {
+  const base = { checked: true, target: 'gics', accepted: 2, declined: 1, withdrawn: 0 };
+  it('nothing found: green light', () => {
+    const b = describeConsentStatus({ ...base, state: 'NONE' });
+    expect(b.tone).toBe('ok');
+    expect(b.text).toMatch(/noch keine Einwilligung/);
+    expect(b.text).toMatch(/in gICS/);
+  });
+  it('a valid consent warns with date and answers, but only as advice', () => {
+    const b = describeConsentStatus({ ...base, state: 'VALID', signedAt: '2026-12-18T10:00:00Z' });
+    expect(b.tone).toBe('warn');
+    expect(b.text).toContain('18.12.2026');
+    expect(b.text).toContain('2 zugestimmt, 1 abgelehnt');
+    expect(b.text).not.toMatch(/widerrufen/);
+    expect(describeConsentStatus({ ...base, state: 'VALID', signedAt: '2026-12-18T10:00:00Z', withdrawn: 1 }).text).toContain('1 widerrufen');
+  });
+  it('an invalid consent says a new one is possible', () => {
+    const b = describeConsentStatus({ ...base, state: 'INVALID', signedAt: '2026-11-02T09:00:00Z' });
+    expect(b.tone).toBe('ok');
+    expect(b.text).toMatch(/nicht mehr gültig/);
+    expect(b.text).toContain('02.11.2026');
+  });
+  it('no answer shows the reason, nothing else', () => {
+    expect(describeConsentStatus({ checked: false, message: 'Prüfung nicht möglich: x' })).toEqual({ tone: 'muted', text: 'Prüfung nicht möglich: x' });
+    expect(describeConsentStatus({ checked: false }).text).toBe('Prüfung nicht möglich.');
+    expect(describeConsentStatus(null)).toBeNull();
   });
 });

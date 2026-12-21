@@ -46,6 +46,7 @@ public final class AccessRules {
         // --- patient lookup in the hospital system (names and birth dates travel in the body, never in the address)
         roles("GET", "/patients/config", "patient.config", "patient", STAFF);
         roles("POST", "/patients/search", "patient.search", "patient", STAFF);
+        roles("POST", "/patients/consent-status", "patient.consent.status", "patient", STAFF);
         // --- consents and PDFs
         roles("GET", "/consents", "consent.list", "consent", STAFF, DOCTOR, AUDITOR);
         roles("GET", "/consents/{id}", "consent.view", "consent", STAFF, DOCTOR, AUDITOR);
