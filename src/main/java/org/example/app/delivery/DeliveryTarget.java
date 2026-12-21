@@ -15,6 +15,9 @@ public interface DeliveryTarget {
     /** Reads (never writes) the current consent of a patient for a template. null: this target cannot say. */
     default ExistingConsent existingConsent(String patientRef, String templateKey) throws DeliveryException { return null; }
 
+    /** Reads (never writes) the current state of every policy of a patient: policy key -> status, withdrawals included. null: this target cannot say. */
+    default java.util.Map<String, String> currentPolicyStates(String patientRef, String templateKey) throws DeliveryException { return null; }
+
     /** Checks that the server answers. Returns a short message. */
     String ping() throws DeliveryException;
 }

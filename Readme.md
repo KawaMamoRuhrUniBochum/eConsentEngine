@@ -381,12 +381,17 @@ When staff enter the patient reference on "Einwilligung starten", a note under t
 
 | Note | Meaning |
 |---|---|
-| green "noch keine Einwilligung" | gICS holds no consent of this template for the patient |
-| yellow "bereits eine gültige Einwilligung vom …" | a valid consent exists (date, number of accepted / declined modules) |
-| green "nicht mehr gültig" | the consent exists but is invalidated in gICS (for example after a complete Widerruf) |
+| green "noch keine Einwilligung" | gICS holds nothing for this patient and form |
+| yellow "bereits eine gültige Einwilligung …" | the patient currently consents (date, accepted / declined modules) |
+| yellow "teilweise widerrufen" | some modules are still consented to, others were withdrawn |
+| green "vollständig widerrufen" / "nicht mehr gültig" | everything was withdrawn or the consent is invalidated: a new consent is possible |
 | grey "Prüfung nicht möglich" | gICS is down, the target is `none`/`fhir`, or the answer was an error; staff can go on |
 
-* Only for `econsent.delivery.target=gics`. It uses the read-only SOAP call `getCurrentConsentForSignerIdsAndCT` (any version of the template, the patient reference becomes the signer id with the same `signer-id-type` / `signer-id-strip-prefix` as the delivery). Nothing is written.
+Below the note, a list shows the **effective answer per module** of the chosen form (stimmt zu / widerrufen / lehnt ab / teilweise / nicht beantwortet).
+
+* Only for `econsent.delivery.target=gics`. Two read-only SOAP calls, nothing is written: `getCurrentConsentForSignerIdsAndCT` (the newest consent of the template, any version; its date and quality type) and `getCurrentPolicyStatesForSignerIds` (the current state of every policy of the domain). gICS decides there which consent counts per policy, so a partial Widerruf (a consent of the withdrawal template that sets policies WITHDRAWN) is seen. The patient reference becomes the signer id with the same `signer-id-type` / `signer-id-strip-prefix` as the delivery.
+* The app maps the policy states back to the modules of the chosen form through their policies (versions are ignored). A module is "stimmt zu" when all its policies are accepted, "widerrufen" when all are withdrawn, "teilweise" when mixed. Text-only modules are not listed.
+* The policy states are per domain, not per template: a consent given on another form of the same domain counts too (the note then says "über ein anderes Formular"). If only the policy call fails, the note falls back to the consent of the template.
 * A consent counts as invalid when its quality type is `invalidated` or `checked_major_faults`.
 * `POST /patients/consent-status` (body `{patientRef, formVersionId}`, role STAFF) is a POST so that the reference does not appear in an address or proxy log.
 * Not tried against a real gICS by the author: the request and the answer follow your `gicsService.xml`; the first real check should be compared with the gICS web (Consents list).
@@ -620,7 +625,7 @@ Which role may call what is listed in [Login, roles and audit log](#login-roles-
 | `POST` | `/admin/users/{id}/password`, `/unlock` | Set a start password (user must change it) / unlock (Admin). |
 | `GET` | `/admin/audit?from=&to=&actor=&action=&outcome=&limit=&offset=` | Audit log, newest first (Admin, Auditor). `action` may end with `*`. |
 | `GET` | `/form-versions` | Active form versions. |
-| `POST` | `/patients/consent-status` | Pre-check (Staff): body `{patientRef, formVersionId}`; answer `{checked, state NONE\|VALID\|INVALID, signedAt, accepted, declined, withdrawn, message}`; `checked=false` when the target cannot be asked. See [Pre-check](#pre-check-is-there-already-a-consent). |
+| `POST` | `/patients/consent-status` | Pre-check (Staff): body `{patientRef, formVersionId}`; answer `{checked, state NONE\|VALID\|PARTLY_WITHDRAWN\|WITHDRAWN\|INVALID, signedAt, accepted, declined, withdrawn, modules[{name,state}], message}`; `checked=false` when the target cannot be asked. See [Pre-check](#pre-check-is-there-already-a-consent). |
 | `POST` | `/consents/{id}/revocation` | Start a Widerruf session for a complete consent (Staff). `201` like `POST /sessions`; `409` see [Revocation](#revocation-widerruf). |
 | `POST` | `/form-versions` | Upload and check template + profile (multipart). |
 | `POST` | `/form-versions/{id}/retire` | Retire a version. |
@@ -778,7 +783,7 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 * With `econsent.storage=memory` the delivery queue and the consents are lost on restart. With `postgres` they survive: the queue continues where it stopped, and complete consents without a record are queued at the start.
 * The gICS delivery uses SOAP and was tested against a gICS in Docker. gICS refuses a second identical consent ("already exists"); that answer counts as delivered.
 * Delivery secrets belong in environment variables.
-* The patient lookup speaks HL7 v2 (QBP^Q22 over MLLP) only and was not tried against a real engine; FHIR `Patient` search, IHE PIX and a direct KIS connection are not built. The pre-check (is there already a consent?) only reads the current consent of one template; it does not see a *partial* Widerruf, because that is a consent of the withdrawal template (a complete Widerruf is seen: the original consent is invalidated).
+* The patient lookup speaks HL7 v2 (QBP^Q22 over MLLP) only and was not tried against a real engine; FHIR `Patient` search, IHE PIX and a direct KIS connection are not built. The pre-check (is there already a consent?) is advice only; it relies on the policy states of gICS; a withdrawal made in a template whose modules have no policies cannot be seen.
 * Revocation is built as a new consent with changed answers (see [Revocation](#revocation-widerruf)); a partial restart of a withdrawn consent, legal representatives, interpreters and minors are not modelled.
 * Two site-specific placeholders of the MII text (biobank details) are still blank.
 * The legal level of the signature is a *simple* electronic signature on a tablet plus an institutional seal. Whether this is

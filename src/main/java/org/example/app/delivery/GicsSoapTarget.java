@@ -298,17 +298,62 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         return parseExisting(res.body());
     }
 
-    static ExistingConsent parseExisting(String body) throws DeliveryException {
-        org.w3c.dom.Document d;
+    /**
+     * Read only: getCurrentPolicyStatesForSignerIds. gICS itself decides per policy which consent counts (a later withdrawal
+     * sets the policies WITHDRAWN), so this is what the patient effectively consents to, also after a partial Widerruf.
+     */
+    @Override
+    public Map<String, String> currentPolicyStates(String patientRef, String templateKey) throws DeliveryException {
+        String signer = signerId(patientRef);
+        if (signer.isEmpty()) throw new DeliveryException("The patient reference is empty, gICS needs a signer id", false);
+        String[] t = split(templateKey, "template " + templateKey);
+        StringBuilder x = new StringBuilder(640);
+        x.append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:cm2=\"").append(NS).append("\">")
+                .append("<soapenv:Header/><soapenv:Body><cm2:getCurrentPolicyStatesForSignerIds><domainName>").append(esc(t[0]))
+                .append("</domainName><signerIds><id>").append(esc(signer)).append("</id><idType>").append(esc(s.signerIdType())).append("</idType></signerIds>")
+                .append("<config><ignoreVersionNumber>true</ignoreVersionNumber><prioritizeDeclinedOnSameDay>true</prioritizeDeclinedOnSameDay>")
+                .append("<unknownStateIsConsideredAsDecline>false</unknownStateIsConsideredAsDecline><useAliases>false</useAliases>")
+                .append("<useHistoricalData>false</useHistoricalData></config>")
+                .append("</cm2:getCurrentPolicyStatesForSignerIds></soapenv:Body></soapenv:Envelope>");
+        HttpRequest req = request(baseUrl + s.servicePath())
+                .header("Content-Type", "text/xml; charset=utf-8").header("SOAPAction", "\"\"").header("Accept", "text/xml")
+                .POST(HttpRequest.BodyPublishers.ofString(x.toString())).build();
+        HttpResponse<String> res = send(req);
+        String fault = faultOf(res.body());
+        if (fault != null) throw new DeliveryException("gICS: " + fault, false);
+        if (res.statusCode() < 200 || res.statusCode() >= 300) throw new DeliveryException("gICS answered " + res.statusCode() + ": " + shorten(res.body()), retryable(res.statusCode()));
+        return parsePolicyStates(res.body());
+    }
+
+    static Map<String, String> parsePolicyStates(String body) throws DeliveryException {
+        org.w3c.dom.Document d = parseXml(body);
+        Map<String, String> out = new java.util.TreeMap<>();
+        org.w3c.dom.Element ret = descendant(d.getDocumentElement(), "return");
+        if (ret == null) return out;
+        for (org.w3c.dom.Node n = ret.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (!(n instanceof org.w3c.dom.Element sp) || !"signedPolicies".equals(sp.getLocalName() != null ? sp.getLocalName() : sp.getNodeName())) continue;
+            org.w3c.dom.Element pk = first(sp, "policyKey");
+            String status = text(sp, "status");
+            if (pk == null || status == null) continue;
+            out.put(text(pk, "domainName") + ";" + text(pk, "name") + ";" + text(pk, "version"), status);
+        }
+        return out;
+    }
+
+    private static org.w3c.dom.Document parseXml(String body) throws DeliveryException {
         try {
             var f = javax.xml.parsers.DocumentBuilderFactory.newInstance();
             f.setNamespaceAware(true);
             f.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            d = f.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            return f.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (Exception e) {
             throw new DeliveryException("gICS answered with something that is not XML", false);
         }
+    }
+
+    static ExistingConsent parseExisting(String body) throws DeliveryException {
+        org.w3c.dom.Document d = parseXml(body);
         org.w3c.dom.Element ret = descendant(d.getDocumentElement(), "return");
         if (ret == null) return ExistingConsent.none();
         org.w3c.dom.Element key = first(ret, "key");

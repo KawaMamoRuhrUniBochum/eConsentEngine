@@ -527,9 +527,10 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
         if (!versions.some((v) => v.id === body.formVersionId)) return problem(res, 404, 'Not Found', `Form version not found: ${body.formVersionId}`);
         precheckCalls.push(body);
         if (body.patientRef === 'Patient/DOWN') return send(res, 200, { checked: false, state: null, target: 'gics', message: 'Prüfung nicht möglich: gICS refused the connection' });
-        if (body.patientRef === 'Patient/4711') return send(res, 200, { checked: true, state: 'VALID', target: 'gics', templateKey: FORM.templateKey, signedAt: '2026-12-18T10:00:00Z', qualityType: 'not_checked', accepted: 2, declined: 1, withdrawn: 0 });
+        if (body.patientRef === 'Patient/4711') return send(res, 200, { checked: true, state: 'VALID', target: 'gics', templateKey: FORM.templateKey, signedAt: '2026-12-18T10:00:00Z', qualityType: 'not_checked', accepted: 2, declined: 1, withdrawn: 0, modules: [{ name: 'PATDAT_erheben_speichern_nutzen', state: 'ACCEPTED' }, { name: 'BIOMAT_erheben', state: 'ACCEPTED' }] });
+        if (body.patientRef === 'Patient/4713') return send(res, 200, { checked: true, state: 'PARTLY_WITHDRAWN', target: 'gics', templateKey: FORM.templateKey, signedAt: '2026-12-18T10:00:00Z', qualityType: 'not_checked', accepted: 1, declined: 0, withdrawn: 1, modules: [{ name: 'PATDAT_erheben_speichern_nutzen', state: 'ACCEPTED' }, { name: 'BIOMAT_erheben', state: 'WITHDRAWN' }] });
         if (body.patientRef === 'Patient/4712') return send(res, 200, { checked: true, state: 'INVALID', target: 'gics', templateKey: FORM.templateKey, signedAt: '2026-11-02T09:00:00Z', qualityType: 'invalidated', accepted: 3, declined: 0, withdrawn: 0 });
-        return send(res, 200, { checked: true, state: 'NONE', target: 'gics', accepted: 0, declined: 0, withdrawn: 0 });
+        return send(res, 200, { checked: true, state: 'NONE', target: 'gics', accepted: 0, declined: 0, withdrawn: 0, modules: [] });
       }
       if ((m = /^\/consents\/([^/]+)\/revocation$/.exec(path)) && req.method === 'POST') {
         const hit = consentList().find((x) => x.c.id === decodeURIComponent(m[1]));

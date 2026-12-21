@@ -2,7 +2,9 @@ package org.example.app.web;
 
 import org.example.app.delivery.DeliveryException;
 import org.example.app.delivery.DeliveryService;
+import org.example.app.delivery.EffectiveState;
 import org.example.app.delivery.ExistingConsent;
+import org.example.app.delivery.TemplateModules;
 import org.example.app.service.FormVersionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,8 +23,14 @@ public class ConsentStatusController {
 
     public record Request(String patientRef, String formVersionId) { }
     /** checked=false: no answer (reason in message); state NONE / VALID / INVALID otherwise. */
+    public record ModuleDto(String name, String state) { }
+    /**
+     * state: NONE, VALID, PARTLY_WITHDRAWN, WITHDRAWN or INVALID. modules: the effective answer per module of the chosen form
+     * (ACCEPTED, WITHDRAWN, DECLINED, MIXED, NONE), empty when the target could not say. viaOtherForm: the policies are consented
+     * to, but not by a consent of this form's template.
+     */
     public record Response(boolean checked, String state, String target, String templateKey, String signedAt, String qualityType,
-                           long accepted, long declined, long withdrawn, String message) { }
+                           long accepted, long declined, long withdrawn, String message, java.util.List<ModuleDto> modules, boolean viaOtherForm) { }
 
     private final DeliveryService delivery;
     private final FormVersionService forms;
@@ -33,18 +41,42 @@ public class ConsentStatusController {
     public Response status(@RequestBody Request body) {
         if (body == null || body.patientRef() == null || body.patientRef().isBlank()) throw new IllegalArgumentException("patientRef is required");
         if (body.formVersionId() == null || body.formVersionId().isBlank()) throw new IllegalArgumentException("formVersionId is required");
-        String templateKey = forms.get(body.formVersionId()).getTemplateKey();
+        org.example.app.domain.FormVersion form = forms.get(body.formVersionId());
+        String templateKey = form.getTemplateKey();
         if (!delivery.enabled()) return unchecked(null, "Keine Zustellung konfiguriert, die Prüfung ist nicht möglich.");
         try {
             ExistingConsent e = delivery.existingConsent(body.patientRef(), templateKey);
             if (e == null) return unchecked(delivery.targetName(), "Das Zielsystem (" + delivery.targetName() + ") kann diese Prüfung nicht.");
-            return new Response(true, e.state(), delivery.targetName(), e.templateKey(), e.signedAt(), e.qualityType(),
-                    e.count("ACCEPTED"), e.count("DECLINED"), e.count("WITHDRAWN"), null);
+            java.util.List<EffectiveState.Module> modules = java.util.List.of();
+            try {
+                java.util.Map<String, String> states = delivery.currentPolicyStates(body.patientRef(), templateKey);
+                if (states != null) modules = EffectiveState.modules(TemplateModules.policiesByModule(form.getTemplateJson()), states);
+            } catch (DeliveryException ex) {
+                logger.warn("Policy states from {} not available, showing the consent only: {}", delivery.targetName(), ex.getMessage());
+            }
+            return answer(delivery.targetName(), e, modules);
         } catch (DeliveryException ex) {
             logger.warn("Pre-check against {} failed: {}", delivery.targetName(), ex.getMessage());
             return unchecked(delivery.targetName(), "Prüfung nicht möglich: " + ex.getMessage());
         }
     }
 
-    private static Response unchecked(String target, String message) { return new Response(false, null, target, null, null, null, 0, 0, 0, message); }
+    public static Response answer(String target, ExistingConsent e, java.util.List<EffectiveState.Module> modules) {
+        long a = modules.stream().filter(m -> EffectiveState.ACCEPTED.equals(m.state()) || EffectiveState.MIXED.equals(m.state())).count();
+        long w = modules.stream().filter(m -> EffectiveState.WITHDRAWN.equals(m.state())).count();
+        long d = modules.stream().filter(m -> EffectiveState.DECLINED.equals(m.state())).count();
+        String state = e.state();
+        boolean other = false;
+        if (!modules.isEmpty()) {
+            if (a > 0 && w > 0) state = "PARTLY_WITHDRAWN";
+            else if (a > 0) { state = ExistingConsent.VALID; other = ExistingConsent.NONE.equals(e.state()); }
+            else if (w > 0) state = "WITHDRAWN";
+        }
+        boolean fromModules = !modules.isEmpty() && (a > 0 || w > 0);
+        return new Response(true, state, target, e.templateKey(), e.signedAt(), e.qualityType(),
+                fromModules ? a : e.count("ACCEPTED"), fromModules ? d : e.count("DECLINED"), fromModules ? w : e.count("WITHDRAWN"), null,
+                modules.stream().map(m -> new ModuleDto(m.name(), m.state())).toList(), other);
+    }
+
+    private static Response unchecked(String target, String message) { return new Response(false, null, target, null, null, null, 0, 0, 0, message, java.util.List.of(), false); }
 }

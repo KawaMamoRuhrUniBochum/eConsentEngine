@@ -39,17 +39,23 @@ export function germanDateOf(isoTime) {
   return germanDate(String(isoTime ?? '').slice(0, 10));
 }
 
+const MODULE_STATE = { ACCEPTED: 'stimmt zu', WITHDRAWN: 'widerrufen', DECLINED: 'lehnt ab', MIXED: 'teilweise', NONE: 'nicht beantwortet' };
+
 /**
  * The advice banner of the pre-check ("is there already a consent?") from the answer of POST /patients/consent-status.
- * Returns {tone: 'ok'|'warn'|'muted', text}; advice only, it never blocks anything.
+ * Returns {tone: 'ok'|'warn'|'muted', text, modules: [{name, label, state}]}; advice only, it never blocks anything.
  */
 export function describeConsentStatus(r) {
   if (!r) return null;
-  if (!r.checked) return { tone: 'muted', text: r.message || 'Prüfung nicht möglich.' };
+  if (!r.checked) return { tone: 'muted', text: r.message || 'Prüfung nicht möglich.', modules: [] };
   const where = r.target === 'gics' ? 'in gICS' : r.target === 'fhir' ? 'auf dem FHIR-Server' : 'im Zielsystem';
-  if (r.state === 'NONE') return { tone: 'ok', text: `Für diese Person liegt ${where} noch keine Einwilligung zu diesem Formular vor.` };
+  const modules = (r.modules ?? []).map((m) => ({ ...m, label: MODULE_STATE[m.state] ?? m.state }));
+  if (r.state === 'NONE') return { tone: 'ok', text: `Für diese Person liegt ${where} noch keine Einwilligung zu diesem Formular vor.`, modules };
   const when = germanDateOf(r.signedAt);
   const answers = `${r.accepted ?? 0} zugestimmt, ${r.declined ?? 0} abgelehnt${r.withdrawn ? `, ${r.withdrawn} widerrufen` : ''}`;
-  if (r.state === 'INVALID') return { tone: 'ok', text: `Die vorhandene Einwilligung vom ${when} ist ${where} nicht mehr gültig (zum Beispiel vollständig widerrufen). Eine neue Einwilligung ist möglich.` };
-  return { tone: 'warn', text: `Es liegt ${where} bereits eine gültige Einwilligung vom ${when} vor (${answers}). Bitte prüfen Sie, ob wirklich eine neue nötig ist.` };
+  if (r.state === 'INVALID') return { tone: 'ok', text: `Die vorhandene Einwilligung vom ${when} ist ${where} nicht mehr gültig (zum Beispiel vollständig widerrufen). Eine neue Einwilligung ist möglich.`, modules };
+  if (r.state === 'WITHDRAWN') return { tone: 'ok', text: `Die Einwilligung wurde ${where} vollständig widerrufen. Eine neue Einwilligung ist möglich.`, modules };
+  const from = r.viaOtherForm ? ' (über ein anderes Formular)' : when ? ` vom ${when}` : '';
+  if (r.state === 'PARTLY_WITHDRAWN') return { tone: 'warn', text: `Es liegt ${where} eine Einwilligung${from} vor, die teilweise widerrufen wurde (${answers}). Bitte prüfen Sie, ob eine neue nötig ist.`, modules };
+  return { tone: 'warn', text: `Es liegt ${where} bereits eine gültige Einwilligung${from} vor (${answers}). Bitte prüfen Sie, ob wirklich eine neue nötig ist.`, modules };
 }

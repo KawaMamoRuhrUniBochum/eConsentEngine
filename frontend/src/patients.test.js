@@ -52,8 +52,19 @@ describe('pre-check banner', () => {
     expect(b.text).toMatch(/nicht mehr gültig/);
     expect(b.text).toContain('02.11.2026');
   });
+  it('a partial Widerruf is shown with the module list', () => {
+    const b = describeConsentStatus({ ...base, state: 'PARTLY_WITHDRAWN', signedAt: '2026-12-18T10:00:00Z', accepted: 1, declined: 0, withdrawn: 1,
+      modules: [{ name: 'PATDAT', state: 'ACCEPTED' }, { name: 'BIOMAT', state: 'WITHDRAWN' }] });
+    expect(b.tone).toBe('warn');
+    expect(b.text).toMatch(/teilweise widerrufen/);
+    expect(b.modules.map((m) => m.label)).toEqual(['stimmt zu', 'widerrufen']);
+  });
+  it('a complete withdrawal and a consent of another form', () => {
+    expect(describeConsentStatus({ ...base, state: 'WITHDRAWN' }).text).toMatch(/vollständig widerrufen/);
+    expect(describeConsentStatus({ ...base, state: 'VALID', viaOtherForm: true }).text).toMatch(/anderes Formular/);
+  });
   it('no answer shows the reason, nothing else', () => {
-    expect(describeConsentStatus({ checked: false, message: 'Prüfung nicht möglich: x' })).toEqual({ tone: 'muted', text: 'Prüfung nicht möglich: x' });
+    expect(describeConsentStatus({ checked: false, message: 'Prüfung nicht möglich: x' })).toEqual({ tone: 'muted', text: 'Prüfung nicht möglich: x', modules: [] });
     expect(describeConsentStatus({ checked: false }).text).toBe('Prüfung nicht möglich.');
     expect(describeConsentStatus(null)).toBeNull();
   });

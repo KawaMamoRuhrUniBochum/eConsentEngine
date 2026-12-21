@@ -121,7 +121,14 @@ export default function StaffStart({ api, apiBase }) {
           <input value={f.patientRef} onChange={set('patientRef')} placeholder="Patient/123456" autoComplete="off" />
         </label>
         {precheck && (
-          <p className={precheck.tone === 'warn' ? 'warn' : 'muted'} role="status" data-testid="precheck" data-tone={precheck.tone}>{precheck.text}</p>
+          <div role="status" data-testid="precheck" data-tone={precheck.tone}>
+            <p className={precheck.tone === 'warn' ? 'warn' : 'muted'}>{precheck.text}</p>
+            {precheck.modules.length > 0 && (
+              <ul className="muted" data-testid="precheck-modules">
+                {precheck.modules.map((m) => <li key={m.name} data-state={m.state}>{m.name}: {m.label}</li>)}
+              </ul>
+            )}
+          </div>
         )}
         <label className="field">
           <span>Name der Patientin / des Patienten (optional, füllt das Namensfeld vor)</span>

@@ -186,6 +186,11 @@ public class DeliveryService {
         return target == null ? null : target.existingConsent(patientRef, templateKey);
     }
 
+    /** Policy key -> current gICS status (withdrawals included). null: switched off or not supported. */
+    public java.util.Map<String, String> currentPolicyStates(String patientRef, String templateKey) throws DeliveryException {
+        return target == null ? null : target.currentPolicyStates(patientRef, templateKey);
+    }
+
     public List<View> list() {
         if (target == null) return List.of();
         List<View> out = new ArrayList<>();
