@@ -17,7 +17,25 @@ public record DeliveryPayload(String consentId, String templateKey, String patie
                               String countersignatureBase64, byte[] pdf, String pdfSha256, boolean pdfSealed,
                               List<ModuleRef> modules, String revokesConsentId, String revokedConsentJson,
                               Instant revokedSignedAt, List<String> withdrawnModules, Map<String, List<String>> modulePolicies,
-                              List<GuardianSignature> guardians) {
+                              List<GuardianSignature> guardians, List<FreeTextDef> freeTextDefs) {
+
+    /** A free text field of the template (gICS "custom field"): name as in the template, type STRING or DATE, date format. */
+    public record FreeTextDef(String name, String type, String format) { }
+
+    /** The 24-argument form from before the free text fields: none are sent. */
+    public DeliveryPayload(String consentId, String templateKey, String patientRef, String patientName, String institutionName,
+                           String consentJson, Instant signedAt, Map<String, Boolean> answers,
+                           String patientSignatureBase64, String patientSignerName,
+                           String countersignerName, String countersignerFunction, Instant countersignedAt,
+                           String countersignatureBase64, byte[] pdf, String pdfSha256, boolean pdfSealed,
+                           List<ModuleRef> modules, String revokesConsentId, String revokedConsentJson,
+                           Instant revokedSignedAt, List<String> withdrawnModules, Map<String, List<String>> modulePolicies,
+                           List<GuardianSignature> guardians) {
+        this(consentId, templateKey, patientRef, patientName, institutionName, consentJson, signedAt, answers,
+                patientSignatureBase64, patientSignerName, countersignerName, countersignerFunction, countersignedAt,
+                countersignatureBase64, pdf, pdfSha256, pdfSealed, modules, revokesConsentId, revokedConsentJson, revokedSignedAt,
+                withdrawnModules, modulePolicies, guardians, List.of());
+    }
 
     /**
      * A legal representative who signed for the patient (a minor). number is 1 or 2.

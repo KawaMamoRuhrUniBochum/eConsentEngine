@@ -257,6 +257,7 @@ public class DeliveryService {
                 cs.getSignerName(), cs.getFunction(), cs.getSignedAt(), Base64.getEncoder().encodeToString(cs.getImageData()),
                 pdf.getBytes(), pdf.getSha256(), pdf.isSealed(),
                 TemplateModules.of(v.getTemplateJson(), v.getTemplateKey()), revokesId, revokedJson,
-                revoked == null ? null : revoked.getSignedAt(), withdrawn, TemplateModules.policiesByModule(v.getTemplateJson()), guardians);
+                revoked == null ? null : revoked.getSignedAt(), withdrawn, TemplateModules.policiesByModule(v.getTemplateJson()), guardians,
+                guardians.isEmpty() ? java.util.List.of() : TemplateModules.freeTexts(v.getTemplateJson(), v.getTemplateKey()));
     }
 }

@@ -47,6 +47,28 @@ public final class TemplateModules {
         return List.of();
     }
 
+    /** The free text fields ("custom fields") of the template with the given key, in the order of the template. */
+    public static List<DeliveryPayload.FreeTextDef> freeTexts(String templateJson, String templateKey) {
+        if (templateJson == null || templateKey == null) return List.of();
+        try {
+            for (JsonNode t : JSON.readTree(templateJson).path("templatesConsentTemplate")) {
+                if (!templateKey.equals(key(t))) continue;
+                List<JsonNode> defs = new ArrayList<>();
+                t.path("freetextConsentTemplateFreeText").forEach(defs::add);
+                defs.sort(Comparator.comparingInt(d -> d.path("position").asInt(0)));
+                List<DeliveryPayload.FreeTextDef> out = new ArrayList<>();
+                for (JsonNode d : defs) {
+                    String name = d.path("Name").asText(d.path("name").asText(""));
+                    if (!name.isBlank()) out.add(new DeliveryPayload.FreeTextDef(name, d.path("type").asText("STRING"), d.path("converterString").asText("")));
+                }
+                return List.copyOf(out);
+            }
+        } catch (Exception e) {
+            // not readable: no free texts
+        }
+        return List.of();
+    }
+
     /** Module key to the keys of its policies, for every module in the file. */
     public static Map<String, java.util.List<String>> policiesByModule(String templateJson) {
         Map<String, java.util.List<String>> out = new HashMap<>();

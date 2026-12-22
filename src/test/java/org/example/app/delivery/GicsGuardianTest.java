@@ -126,6 +126,57 @@ class GicsGuardianTest {
         assertFalse(send(two(), never).contains("<scans>"));
     }
 
+    private static DeliveryPayload withFreeTexts(DeliveryPayload p, List<DeliveryPayload.FreeTextDef> defs) {
+        return new DeliveryPayload(p.consentId(), p.templateKey(), p.patientRef(), p.patientName(), p.institutionName(), p.consentJson(), p.signedAt(),
+                p.answers(), p.patientSignatureBase64(), p.patientSignerName(), p.countersignerName(), p.countersignerFunction(), p.countersignedAt(),
+                p.countersignatureBase64(), p.pdf(), p.pdfSha256(), p.pdfSealed(), p.modules(), p.revokesConsentId(), p.revokedConsentJson(),
+                p.revokedSignedAt(), p.withdrawnModules(), p.modulePolicies(), p.guardians(), defs);
+    }
+
+    @Test
+    @DisplayName("custom fields of the template: name, place and date of each custodian")
+    void freeTexts() throws Exception {
+        String f = "dd.MM.yyyy";
+        String x = send(withFreeTexts(two(), List.of(
+                new DeliveryPayload.FreeTextDef("Name Sorgeberechtigter1", "STRING", f),
+                new DeliveryPayload.FreeTextDef("Ort Unterschrift Sorgeberechtigter1", "STRING", f),
+                new DeliveryPayload.FreeTextDef("Datum Unterschrift Sorgeberechtigter1", "DATE", f),
+                new DeliveryPayload.FreeTextDef("Name Sorgeberechtigter2", "STRING", f),
+                new DeliveryPayload.FreeTextDef("Ort Unterschrift Sorgeberechtigter2", "STRING", f),
+                new DeliveryPayload.FreeTextDef("Datum Unterschrift Sorgeberechtigter2", "DATE", f),
+                new DeliveryPayload.FreeTextDef("Anderes Feld", "STRING", f))));
+        assertTrue(x.contains("<freeTextVals><freeTextDefName>Name Sorgeberechtigter1</freeTextDefName><value>Erika Muster</value></freeTextVals>"), x);
+        assertTrue(x.contains("<freeTextDefName>Ort Unterschrift Sorgeberechtigter1</freeTextDefName><value>Klinik Testhausen</value>"));
+        assertTrue(x.contains("<freeTextDefName>Datum Unterschrift Sorgeberechtigter1</freeTextDefName><value>18.12.2026</value>"));
+        assertTrue(x.contains("<freeTextDefName>Name Sorgeberechtigter2</freeTextDefName><value>Hans &amp; Muster</value>"));
+        assertTrue(x.contains("<freeTextDefName>Datum Unterschrift Sorgeberechtigter2</freeTextDefName><value>18.12.2026</value>"));
+        assertFalse(x.contains("Anderes Feld"));
+        assertTrue(x.indexOf("<freeTextVals>") > x.indexOf("<validFromDate>") && x.indexOf("<freeTextVals>") < x.indexOf("<scans>"), "position in consentDTO");
+    }
+
+    @Test
+    @DisplayName("one custodian: no fields for the second one; no template fields: none sent")
+    void freeTextsOne() throws Exception {
+        String f = "dd.MM.yyyy";
+        String x = send(withFreeTexts(payload(List.of(new DeliveryPayload.GuardianSignature(1, "Erika Muster", "R1ZY", null))), List.of(
+                new DeliveryPayload.FreeTextDef("Name Sorgeberechtigter1", "STRING", f), new DeliveryPayload.FreeTextDef("Name Sorgeberechtigter2", "STRING", f))));
+        assertTrue(x.contains("Name Sorgeberechtigter1") && !x.contains("Name Sorgeberechtigter2"), x);
+        assertFalse(send(two()).contains("<freeTextVals>"));
+    }
+
+    @Test
+    @DisplayName("the template reader finds the custom fields in the order of the template")
+    void reader() {
+        String json = "{\"templatesConsentTemplate\":[{\"domainName\":\"MII\",\"name\":\"T\",\"version\":\"1\",\"freetextConsentTemplateFreeText\":["
+                + "{\"Name\":\"B\",\"type\":\"DATE\",\"converterString\":\"dd.MM.yyyy\",\"position\":1},{\"Name\":\"A\",\"type\":\"STRING\",\"position\":0}]}]}";
+        List<DeliveryPayload.FreeTextDef> d = TemplateModules.freeTexts(json, "MII;T;1");
+        assertEquals(2, d.size());
+        assertEquals("A", d.get(0).name());
+        assertEquals("B", d.get(1).name());
+        assertEquals("DATE", d.get(1).type());
+        assertTrue(TemplateModules.freeTexts(json, "MII;X;1").isEmpty());
+    }
+
     @Test
     @DisplayName("a patient signature: nothing changes (no signature elements, patient fields as before)")
     void patient() throws Exception {

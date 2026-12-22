@@ -290,6 +290,7 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         }
         x.append("<templateType>").append(esc(templateType)).append("</templateType>");
         x.append("<updateDate>").append(p.signedAt()).append("</updateDate><validFromDate>").append(p.signedAt()).append("</validFromDate>");
+        freeTexts(x, p, place);
         if (p.patientSignatureBase64() != null && !p.patientSignatureBase64().isBlank())
             x.append("<patientSignatureBase64>").append(esc(p.patientSignatureBase64().trim())).append("</patientSignatureBase64>");
         if (physicianAllowed && !byGuardians && p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
@@ -304,6 +305,37 @@ public final class GicsSoapTarget extends HttpTargetSupport {
         }
         x.append("</consent></cm2:addConsent></soapenv:Body></soapenv:Envelope>");
         return x.toString();
+    }
+
+    private static final java.util.regex.Pattern GUARDIAN_FIELD = java.util.regex.Pattern.compile(
+            "(?i)^\\s*(name|ort|datum)\\b.*(?:sorgeberechtigt|eltern|guardian|parent).*?([12])\\s*$");
+    private static final java.time.ZoneId BERLIN = java.time.ZoneId.of("Europe/Berlin");
+
+    /**
+     * Free text fields of the template for custodian consents: name, place and date of the 1st and 2nd custodian
+     * (fields whose names read like "Name Sorgeberechtigter1", "Ort Unterschrift Sorgeberechtigter2", "Datum Unterschrift Sorgeberechtigter1").
+     * Only fields that the template defines are sent; position in consentDTO: after validFromDate, before the signature images.
+     */
+    private static void freeTexts(StringBuilder x, DeliveryPayload p, String place) {
+        for (DeliveryPayload.FreeTextDef d : p.freeTextDefs()) {
+            java.util.regex.Matcher m = GUARDIAN_FIELD.matcher(d.name());
+            if (!m.matches()) continue;
+            int n = Integer.parseInt(m.group(2));
+            DeliveryPayload.GuardianSignature g = p.guardians().stream().filter(c -> c.number() == n).findFirst().orElse(null);
+            if (g == null) continue;
+            String value = switch (m.group(1).toLowerCase(java.util.Locale.ROOT)) {
+                case "name" -> g.name() == null ? "" : g.name().trim();
+                case "ort" -> place;
+                default -> {
+                    java.time.Instant at = g.signedAt() != null ? g.signedAt() : p.signedAt();
+                    String fmt = d.format() == null || d.format().isBlank() ? "dd.MM.yyyy" : d.format();
+                    try { yield java.time.format.DateTimeFormatter.ofPattern(fmt).withZone(BERLIN).format(at); }
+                    catch (IllegalArgumentException e) { yield java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(BERLIN).format(at); }
+                }
+            };
+            if (value == null || value.isBlank()) continue;
+            x.append("<freeTextVals><freeTextDefName>").append(esc(d.name())).append("</freeTextDefName><value>").append(esc(value)).append("</value></freeTextVals>");
+        }
     }
 
     private static java.util.List<String> csv(String v) {
