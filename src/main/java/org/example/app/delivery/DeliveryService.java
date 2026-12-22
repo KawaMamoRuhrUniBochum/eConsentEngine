@@ -243,7 +243,7 @@ public class DeliveryService {
         if (revoked != null && revoked.getSubmission() != null) {
             revoked.getSubmission().getAnswers().forEach((k, a) -> { if (a == Answer.YES && !Boolean.TRUE.equals(answers.get(k))) withdrawn.add(k); });
         }
-        // a form signed by legal representatives: the signatures are theirs (parent_1, parent_2), the patient did not sign
+        // a form signed by legal representatives: the signatures are theirs, the patient did not sign
         java.util.List<DeliveryPayload.GuardianSignature> guardians = new java.util.ArrayList<>();
         if (s.getGuardianCount() != null) {
             SignaturePayload g1 = ps, g2 = c.getSubmission().getSecondSignature();

@@ -18,13 +18,34 @@ public final class GicsSoapTarget extends HttpTargetSupport {
     /** Settings that depend on the gICS domain. */
     public record Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
                            String templateType, String qualityControlType, String qualityControlInspector,
-                           String textModuleState, String unansweredState, String alreadyExistsPattern, String physicianIdentifier) {
+                           String textModuleState, String unansweredState, String alreadyExistsPattern, String physicianIdentifier,
+                           String guardianTypes, String guardianIdentifiers, String scanMode) {
         public static final String DEFAULT_ALREADY_EXISTS = "(?i)already exist|existiert bereits|bereits vorhanden|bereits existiert|duplicate";
 
         /**
+         * scanMode: whether the signed PDF is attached to the consent as a scan (proof of the signatures): "guardian" (default, only for
+         * forms signed by legal representatives), "always" or "never".
+         * guardianTypes: comma separated ids of the signatories that custodians sign as, in the order of the custodians; the web form of the
+         * gICS domain used so far offers only "guardian". guardianIdentifiers: comma separated ids of the name identifier of each of these
+         * signatories (same order, empty = no identifier is sent). Custodians beyond the last type are named in its identifier value.
          * physicianIdentifier: id of the identifier of the signatory "physician" in the gICS domain (for example "physician_id").
          * Used only for consents signed by legal representatives, where the doctor is sent as a signature element; empty = no identifier.
          */
+        public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
+                        String templateType, String qualityControlType, String qualityControlInspector,
+                        String textModuleState, String unansweredState, String alreadyExistsPattern, String physicianIdentifier,
+                        String guardianTypes, String guardianIdentifiers) {
+            this(servicePath, signerIdType, signerIdStripPrefix, signingPlace, templateType, qualityControlType, qualityControlInspector,
+                    textModuleState, unansweredState, alreadyExistsPattern, physicianIdentifier, guardianTypes, guardianIdentifiers, "guardian");
+        }
+
+        public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
+                        String templateType, String qualityControlType, String qualityControlInspector,
+                        String textModuleState, String unansweredState, String alreadyExistsPattern, String physicianIdentifier) {
+            this(servicePath, signerIdType, signerIdStripPrefix, signingPlace, templateType, qualityControlType, qualityControlInspector,
+                    textModuleState, unansweredState, alreadyExistsPattern, physicianIdentifier, "guardian", "");
+        }
+
         public Settings(String servicePath, String signerIdType, String signerIdStripPrefix, String signingPlace,
                         String templateType, String qualityControlType, String qualityControlInspector,
                         String textModuleState, String unansweredState, String alreadyExistsPattern) {
@@ -234,11 +255,20 @@ public final class GicsSoapTarget extends HttpTargetSupport {
                     .append("</date><inspector>").append(esc(s.qualityControlInspector())).append("</inspector><type>")
                     .append(esc(s.qualityControlType())).append("</type></qualityControl>");
         }
-        // legal representatives: gICS signature types parent_1 / parent_2, the full name is the identifier parent_N_full_name
+        // legal representatives: signature elements of the signatory types of the domain (default "guardian", as the gICS web form offers it)
         // (position: after qualityControl, before templateType, as in the answer of getConsent, listing 7.4)
-        for (DeliveryPayload.GuardianSignature g : p.guardians()) {
-            x.append("<signature type=\"parent_").append(g.number()).append("\"><identifier id=\"parent_").append(g.number())
-                    .append("_full_name\" value=\"").append(esc(g.name() == null ? "" : g.name().trim())).append("\"/>");
+        java.util.List<String> types = csv(s.guardianTypes()), ids = csv(s.guardianIdentifiers());
+        if (byGuardians && types.isEmpty()) throw new DeliveryException("econsent.delivery.gics.guardian-signature-types is empty", false);
+        int n = p.guardians().size();
+        for (int i = 0; i < n && i < types.size(); i++) {
+            DeliveryPayload.GuardianSignature g = p.guardians().get(i);
+            String names = g.name() == null ? "" : g.name().trim();
+            if (i == types.size() - 1) { // more custodians than signatory types: the others are named here, their signatures are only in the PDF
+                for (int j = i + 1; j < n; j++) names += "; " + (p.guardians().get(j).name() == null ? "" : p.guardians().get(j).name().trim());
+            }
+            x.append("<signature type=\"").append(esc(types.get(i))).append("\">");
+            if (i < ids.size() && !ids.get(i).isBlank())
+                x.append("<identifier id=\"").append(esc(ids.get(i))).append("\" value=\"").append(esc(names)).append("\"/>");
             if (g.signatureBase64() != null && !g.signatureBase64().isBlank())
                 x.append("<signatureBase64>").append(esc(g.signatureBase64().trim())).append("</signatureBase64>");
             x.append("<signingDate>").append(g.signedAt() == null ? p.signedAt() : g.signedAt()).append("</signingDate>");
@@ -264,8 +294,23 @@ public final class GicsSoapTarget extends HttpTargetSupport {
             x.append("<patientSignatureBase64>").append(esc(p.patientSignatureBase64().trim())).append("</patientSignatureBase64>");
         if (physicianAllowed && !byGuardians && p.countersignatureBase64() != null && !p.countersignatureBase64().isBlank())
             x.append("<physicianSignatureBase64>").append(esc(p.countersignatureBase64().trim())).append("</physicianSignatureBase64>");
+        // the signed PDF as scan: gICS accepts "scan or digital signature" as proof of the mandatory signatures (schema: consentDTO/scans)
+        String mode = s.scanMode() == null ? "guardian" : s.scanMode().trim().toLowerCase(java.util.Locale.ROOT);
+        boolean scan = ("always".equals(mode) || ("guardian".equals(mode) && byGuardians)) && p.pdf() != null && p.pdf().length > 0
+                && !"REVOCATION".equals(templateType);
+        if (scan) {
+            x.append("<scans><base64>").append(java.util.Base64.getEncoder().encodeToString(p.pdf())).append("</base64><fileName>Einwilligung-")
+                    .append(esc(p.consentId() == null ? "" : p.consentId().replaceAll("[^A-Za-z0-9._-]", ""))).append(".pdf</fileName><fileType>application/pdf</fileType></scans>");
+        }
         x.append("</consent></cm2:addConsent></soapenv:Body></soapenv:Envelope>");
         return x.toString();
+    }
+
+    private static java.util.List<String> csv(String v) {
+        java.util.List<String> r = new java.util.ArrayList<>();
+        if (v != null) for (String t : v.split(",")) r.add(t.trim());
+        r.removeIf(String::isEmpty);
+        return r;
     }
 
     private static void key(StringBuilder x, String[] k) {

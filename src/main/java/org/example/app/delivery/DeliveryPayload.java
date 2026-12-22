@@ -20,7 +20,7 @@ public record DeliveryPayload(String consentId, String templateKey, String patie
                               List<GuardianSignature> guardians) {
 
     /**
-     * A legal representative who signed for the patient (a minor). number is 1 or 2 (gICS signature type parent_1 / parent_2).
+     * A legal representative who signed for the patient (a minor). number is 1 or 2.
      * When there are guardians, patientSignatureBase64 and patientSignerName are null: the patient did not sign.
      */
     public record GuardianSignature(int number, String name, String signatureBase64, Instant signedAt) { }

@@ -161,7 +161,7 @@ class GuardianSigningTest {
     }
 
     @Test
-    @DisplayName("delivery: the custodians are parent_1/parent_2, the patient did not sign")
+    @DisplayName("delivery: the custodians sign, the patient did not")
     void delivery() {
         FormVersion g = guardianForm();
         DeliveryServiceTest.FakeTarget target = new DeliveryServiceTest.FakeTarget();
