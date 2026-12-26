@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useCan } from './AuthGate.jsx';
 import Html from './Html.jsx';
 import { Chip, ErrorPanel, PageTitle, SignatureImage } from './Common.jsx';
@@ -41,6 +41,18 @@ function SignatureBox({ title, sig, who, children }) {
           <SignatureImage sig={sig} alt={`Unterschrift ${sig.signerName ?? ''}`} />
           <p className="sigmeta"><strong>{sig.signerName}</strong>{sig.function ? `, ${sig.function}` : ''}<br />
             <span>{formatDateTime(sig.signedAt)}</span></p>
+          {sig.dynamics && (
+            <details className="sigdyn" data-testid={`dyn-${who}`}>
+              <summary>{sig.dynamics.text}</summary>
+              <dl>
+                <dt>Quelle</dt><dd>{sig.dynamics.source === 'pad' ? 'Unterschriftenpad' : 'Stift / Finger am Tablet'}</dd>
+                <dt>Abtastrate</dt><dd>{sig.dynamics.samplesPerSecond} Punkte/s</dd>
+                <dt>Drehung / Kontaktfläche</dt><dd>{sig.dynamics.twist ? 'erfasst' : 'nicht verfügbar'} / {sig.dynamics.contactSize ? 'erfasst' : 'nicht verfügbar'}</dd>
+                {Object.entries(sig.dynamics.device ?? {}).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+                <dt>SHA-256 der Strichdaten</dt><dd className="mono">{sig.dynamics.sha256}</dd>
+              </dl>
+            </details>
+          )}
         </>
       ) : <p className="muted pending" data-testid={`pending-${who}`}>Noch nicht unterschrieben</p>}
       {children}

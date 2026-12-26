@@ -27,6 +27,8 @@ public class BootstrapForms implements ApplicationRunner {
     private static final String PROFILE = "MII_PR_Consent_Einwilligung.json";
 
     private final FormUploadService uploads;
+    /** The bundled MII templates are registered as published; the bracket texts in them are part of the official wording. */
+    static final String BUNDLED_REASON = "Bundled MII template as published; hospital-specific text must be adapted in gICS before real use";
     private final FormVersionService versions;
     private final boolean enabled;
 
@@ -49,7 +51,7 @@ public class BootstrapForms implements ApplicationRunner {
 
     private void register(String templateResource) {
         try {
-            UploadResult r = uploads.upload(read(templateResource), read(PROFILE), null);
+            UploadResult r = uploads.upload(read(templateResource), read(PROFILE), null, BUNDLED_REASON, "system (bootstrap)");
             logger.info("Form version {} registered after dry run: {} with profile {}",
                     r.version().getId(), r.version().getTemplateKey(), PROFILE);
         } catch (FormCheckFailedException e) {

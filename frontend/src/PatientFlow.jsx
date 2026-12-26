@@ -148,9 +148,9 @@ export default function PatientFlow({ sessionId, api }) {
       if (guardians === 2) memory.setName2(name2);
       const attempt = memory.attempt();
       const body = buildSubmission({
-        blocks, answers, signerName: name, signatureBase64: padRef.current.toPngBase64(),
+        blocks, answers, signerName: name, signatureBase64: padRef.current.toPngBase64(), dynamics: padRef.current.dynamics(),
         signedAt: attempt.signedAt, idempotencyKey: attempt.idempotencyKey,
-        second: guardians === 2 ? { signerName: name2, signatureBase64: pad2Ref.current.toPngBase64() } : undefined,
+        second: guardians === 2 ? { signerName: name2, signatureBase64: pad2Ref.current.toPngBase64(), dynamics: pad2Ref.current.dynamics() } : undefined,
       });
       const r = await api.submit(sessionId, body);
       memory.saveResult(r);
@@ -328,7 +328,7 @@ export default function PatientFlow({ sessionId, api }) {
           onChange={(e) => setN(e.target.value)} disabled={submitting}
         />
       </label>
-      <SignaturePad ref={ref} onChange={onSigned} disabled={submitting} label={`Unterschriftenfeld ${title ?? ''}`.trim()} />
+      <SignaturePad ref={ref} onChange={onSigned} disabled={submitting} dynamics={form?.signatureDynamics} label={`Unterschriftenfeld ${title ?? ''}`.trim()} />
       <div className="actions tight">
         <button type="button" className="btn" onClick={() => ref.current?.undo()} disabled={submitting}>{t.undo}</button>
         <button type="button" className="btn" onClick={() => ref.current?.clear()} disabled={submitting}>{t.clear}</button>
@@ -350,7 +350,7 @@ export default function PatientFlow({ sessionId, api }) {
             />
           </label>
           <p className="muted">Datum: {new Date().toLocaleDateString('de-DE')}</p>
-          <SignaturePad ref={padRef} onChange={setSigned} disabled={submitting} label="Unterschriftenfeld" />
+          <SignaturePad ref={padRef} onChange={setSigned} disabled={submitting} dynamics={form?.signatureDynamics} label="Unterschriftenfeld" />
           <div className="actions tight">
             <button type="button" className="btn" onClick={() => padRef.current?.undo()} disabled={submitting}>{t.undo}</button>
             <button type="button" className="btn" onClick={() => padRef.current?.clear()} disabled={submitting}>{t.clear}</button>

@@ -58,15 +58,15 @@ export function excerpt(html, max = 140) {
 }
 
 /** The body for POST /sessions/{id}/submission. */
-export function buildSubmission({ blocks, answers, signerName, signatureBase64, signedAt, idempotencyKey, second }) {
+export function buildSubmission({ blocks, answers, signerName, signatureBase64, signedAt, idempotencyKey, second, dynamics }) {
   const onlyQuestions = {};
   for (const q of questionsOf(blocks)) onlyQuestions[q.moduleKey] = answers[q.moduleKey];
   return {
     idempotencyKey,
     answers: onlyQuestions,
-    signature: { signerName: signerName.trim(), format: 'image/png', imageBase64: signatureBase64 },
+    signature: { signerName: signerName.trim(), format: 'image/png', imageBase64: signatureBase64, ...(dynamics ? { dynamics } : {}) },
     // the second legal representative, only when two sign
-    ...(second ? { secondSignature: { signerName: second.signerName.trim(), format: 'image/png', imageBase64: second.signatureBase64 } } : {}),
+    ...(second ? { secondSignature: { signerName: second.signerName.trim(), format: 'image/png', imageBase64: second.signatureBase64, ...(second.dynamics ? { dynamics: second.dynamics } : {}) } } : {}),
     signedAt,
   };
 }

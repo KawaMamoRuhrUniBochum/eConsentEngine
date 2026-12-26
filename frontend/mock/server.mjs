@@ -96,6 +96,7 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     const out = { sessionId: s.id, templateKey: FORM.templateKey, headerHtml: FORM.headerHtml, titleHtml: FORM.titleHtml, blocks };
     if (s.patientName) out.patientName = s.patientName;
     if (s.patientBirthDate) out.patientBirthDate = s.patientBirthDate;
+    out.signatureDynamics = DYN;
     out.signerRole = s.guardianCount ? 'GUARDIAN' : 'PATIENT';
     if (s.guardianCount) out.guardianCount = s.guardianCount;
     if (s.revokesConsentId) {
@@ -151,16 +152,55 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     return out;
   }
 
+  const cleanSig = (x) => (x ? { ...x, dynamics: cleanDynamics(x.dynamics) } : x);
+  const dynSummary = (x) => { const d = x?.dynamics; if (!d) return null; const { strokes, ...rest } = d; return rest; };
   function makeConsent(s, body) {
     const f = formFor(s);
     return {
       id: randomUUID(), key: body.idempotencyKey, sessionId: s.id, createdAt: new Date(),
       status: s.patientRef.endsWith('ATTN') ? 'FAILED_VALIDATION' : 'READY',
-      signedAt: body.signedAt, signature: body.signature, secondSignature: body.secondSignature ?? null, answers: body.answers ?? {},
+      signedAt: body.signedAt, signature: cleanSig(body.signature), secondSignature: cleanSig(body.secondSignature ?? null), answers: body.answers ?? {},
       narrativeHtml: f.blocks.map((b) => `${b.titleHtml}${b.textHtml}`).join(''),
       counter: null,
     };
   }
+  // dynamic signature data (biometric): MOCK_DYNAMICS=pointer|pad|auto switches it on, like econsent.signature.dynamics.* in the backend
+  let DYN_SOURCE = process.env.MOCK_DYNAMICS ?? '';
+  const dynConfig = (src) => (src
+    ? { enabled: true, source: src, notice: 'Bewegungsdaten der Unterschrift werden gespeichert (Test).', pressure: true, tilt: true, twist: true, contactSize: true, deviceInfo: true, coalesced: true }
+    : { enabled: false, source: 'auto', notice: '', pressure: false, tilt: false, twist: false, contactSize: false, deviceInfo: false, coalesced: false });
+  let DYN = dynConfig(DYN_SOURCE);
+  const DEV_KEYS = ['userAgent', 'platform', 'screen', 'pixelRatio', 'padWidthPx', 'padHeightPx', 'timeZone', 'startedAt', 'endedAt', 'padVendor', 'padModel', 'padSerial', 'padFirmware', 'padResolution', 'padPressureLevels', 'padSampleRateHz'];
+  /** Same rules as SignatureDynamicsPolicy in the backend: off drops it, bad data is dropped, the summary is computed again. */
+  const cleanDynamics = (d) => {
+    if (!DYN.enabled || !d || !Array.isArray(d.strokes) || d.strokes.length === 0) return null;
+    if (!['pen', 'touch', 'mouse'].includes(d.pointerType)) return null;
+    const pad = d.source === 'pad';
+    if ((pad && DYN_SOURCE === 'pointer') || (!pad && DYN_SOURCE === 'pad')) return null;
+    let n = 0, tMax = 0, pMax = 0, pFirst = null, pVar = false, tilt = false, twistVar = false, cVar = false, first = null;
+    for (const st of d.strokes) {
+      if (!Array.isArray(st) || st.length === 0) return null;
+      for (const p of st) {
+        if (!Array.isArray(p) || p.length !== 9 || p.some((v) => typeof v !== 'number' || !Number.isFinite(v))) return null;
+        n++; tMax = Math.max(tMax, p[2]); pMax = Math.max(pMax, p[3]);
+        if (first === null) { first = p; pFirst = p[3]; } else {
+          if (Math.abs(p[3] - pFirst) > 1e-6) pVar = true;
+          if (p[4] !== first[4] || p[5] !== first[5]) tilt = true;
+          if (p[6] !== first[6]) twistVar = true;
+          if (p[7] !== first[7] || p[8] !== first[8]) cVar = true;
+        }
+      }
+    }
+    if (n > 20000) return null;
+    const stylus = d.pointerType === 'pen' || pad;
+    const device = {};
+    for (const [k, v] of Object.entries(d.device ?? {})) if (DEV_KEYS.includes(k) && !(k.startsWith('pad') && !pad)) device[k] = String(v).slice(0, 300);
+    const out = { source: pad ? 'pad' : 'pointer-events', pointerType: d.pointerType, strokeCount: d.strokes.length, pointCount: n, durationMs: Math.round(tMax),
+      samplesPerSecond: 0, pressure: stylus && pVar, tilt: stylus && tilt, twist: stylus && twistVar, contactSize: cVar, device, strokes: d.strokes };
+    out.text = `Dynamische Unterschriftsdaten erfasst: ${pad ? 'Unterschriftenpad' : d.pointerType === 'pen' ? 'Stift' : d.pointerType === 'mouse' ? 'Maus' : 'Finger'}, ${out.strokeCount} Strich${out.strokeCount === 1 ? '' : 'e'}, ${n} Punkte`;
+    out.sha256 = createHash('sha256').update(JSON.stringify(d.strokes)).digest('hex');
+    return out;
+  };
   const revocationHtmlOf = (s, c) => {
     const orig = consentList().find((x) => x.c.id === s.revokesConsentId)?.c;
     const before = acceptedKeysOf(orig);
@@ -199,12 +239,29 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString(), state: sessionState(s), consentId: s.consent?.id ?? null, revokesConsentId: s.revokesConsentId ?? null,
   });
 
+  // leftover placeholders (the real scanner is in the Java service): text in brackets in any string of the template
+  const placeholdersOf = (obj) => {
+    const out = [];
+    const walk = (n, where) => {
+      if (typeof n === 'string') {
+        const plain = n.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+        for (const m of plain.matchAll(/\[([^\[\]]{3,200})\]/g)) out.push({ kind: /falls zutreffend/i.test(m[1]) ? 'CHOICE' : 'PLACEHOLDER', where, text: `[${m[1].trim()}]` });
+      } else if (Array.isArray(n)) n.forEach((c) => walk(c, where));
+      else if (n && typeof n === 'object') for (const [k, c] of Object.entries(n)) { if (!['moduleKey', 'policyKey'].includes(k)) walk(c, n.name && !n.templatesConsentTemplate ? `Modul ${n.name}` : where); }
+    };
+    walk(obj, 'Vorlage');
+    return out;
+  };
+  const placeholderProblems = (found) => [{ stage: 'placeholders', message: `${found.length} leftover placeholder(s). Confirm with a reason.` }, ...found.map((f) => ({ stage: 'placeholders', message: `${f.where}: ${f.text}` }))];
+  const draftPlaceholders = (a) => { try { return placeholdersOf(JSON.parse(a.templateText ?? '')); } catch { return []; } };
+
   const adminDto = (v) => {
     const a = adminInfo.get(v.id);
     const missing = a.policies.filter((p) => p.durationYears == null).length;
     return { id: v.id, templateKey: v.templateKey, status: v.status, createdAt: v.createdAt, activatedAt: a.activatedAt ?? null, createdFrom: a.createdFrom,
       templateSha256: a.templateSha256, profileSha256: a.profileSha256, policies: a.policies, missingCount: missing,
-      readyToActivate: v.status === 'DRAFT' && missing === 0 && a.policies.length > 0, legacyRules: false, minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null, signerRole: v.signerRole ?? 'PATIENT' };
+      readyToActivate: v.status === 'DRAFT' && missing === 0 && a.policies.length > 0, legacyRules: false, minAgeYears: v.minAgeYears ?? null, maxAgeYears: v.maxAgeYears ?? null, signerRole: v.signerRole ?? 'PATIENT',
+      placeholders: v.status === 'DRAFT' ? draftPlaceholders(a) : [], placeholderConfirmation: a.confirmation ?? null };
   };
   const parts = (buf, ct) => {
     const b = /boundary=(.+)$/.exec(ct ?? '')?.[1];
@@ -225,9 +282,10 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
     // ---- gICS withdrawal templates: slots PARTIAL and FULL; a file may carry "mockUncovered": [policy keys] to simulate a coverage gap
     const wtInfo = (slot) => {
       const w = withdrawalTemplates.get(slot);
-      if (!w) return { slot, uploaded: false, templateKey: null, moduleCount: 0, withdrawalModuleCount: 0, sha256: null, uploadedAt: null, uncovered: [] };
+      if (!w) return { slot, uploaded: false, templateKey: null, moduleCount: 0, withdrawalModuleCount: 0, sha256: null, uploadedAt: null, uncovered: [], placeholders: [], placeholderConfirmation: null };
       return { slot, uploaded: true, templateKey: w.key, moduleCount: w.moduleCount, withdrawalModuleCount: w.withPolicies, sha256: w.sha256, uploadedAt: w.uploadedAt,
-        uncovered: slot === 'PARTIAL' && w.uncovered.length ? [{ formVersionId: 'fv-1', templateKey: FORM.templateKey, policies: w.uncovered }] : [] };
+        uncovered: slot === 'PARTIAL' && w.uncovered.length ? [{ formVersionId: 'fv-1', templateKey: FORM.templateKey, policies: w.uncovered }] : [],
+        placeholders: w.placeholders ?? [], placeholderConfirmation: w.confirmation ?? null };
     };
     if (req.method === 'GET' && path === '/admin/gics-withdrawal-templates') return send(res, 200, ['PARTIAL', 'FULL'].map(wtInfo));
     if ((m = /^\/admin\/gics-withdrawal-templates\/([A-Za-z]+)$/.exec(path))) {
@@ -242,7 +300,10 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
         if (!t) return problem(res, 422, 'Unprocessable', 'x', [{ stage: 'template', message: 'the uploaded file has no template of type REVOCATION' }]);
         const mods = body.modulesConsentModule ?? [];
         const withPol = (t.modulesAssignedConsentModule ?? []).filter((r) => mods.some((mm) => `${mm.domainName};${mm.name};${mm.version}` === r.moduleKey && (mm.policiesAssignedConsentPolicy ?? []).length)).length;
-        withdrawalTemplates.set(slot, { key: `${t.domainName};${t.Name ?? t.name};${t.version}`, moduleCount: (t.modulesAssignedConsentModule ?? []).length, withPolicies: withPol,
+        const found = placeholdersOf(body);
+        const why = (url.searchParams.get('placeholderReason') ?? '').trim();
+        if (found.length && why.length < 10) return problem(res, 422, 'Unprocessable', 'x', placeholderProblems(found));
+        withdrawalTemplates.set(slot, { placeholders: found, confirmation: found.length ? { reason: why, by: 'mock', at: new Date().toISOString(), count: found.length } : null, key: `${t.domainName};${t.Name ?? t.name};${t.version}`, moduleCount: (t.modulesAssignedConsentModule ?? []).length, withPolicies: withPol,
           sha256: sha256(JSON.stringify(body)), uploadedAt: new Date().toISOString(), uncovered: body.mockUncovered ?? [] });
         return send(res, 200, wtInfo(slot));
       }
@@ -314,6 +375,10 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
         if (v.status !== 'DRAFT') return problem(res, 409, 'Conflict', `Only a draft can be activated (state ${v.status})`);
         const missing = a.policies.filter((p) => p.durationYears == null);
         if (missing.length) return problem(res, 422, 'Unprocessable', 'x', missing.map((p) => ({ stage: 'validity', message: `No validity period for policy ${p.code} (${p.display})` })));
+        const found = draftPlaceholders(a);
+        const why = (body.placeholderReason ?? '').trim();
+        if (found.length && why.length < 10) return problem(res, 422, 'Unprocessable', 'x', placeholderProblems(found));
+        if (found.length) a.confirmation = { reason: why, by: 'mock', at: iso(), count: found.length };
         if ((a.templateText ?? '').includes('BROKEN')) return problem(res, 422, 'Unprocessable', 'x', [{ stage: 'dry run (all questions YES)', message: 'ERROR Consent.provision: boom' }]);
         v.status = 'ACTIVE';
         a.activatedAt = iso();
@@ -644,9 +709,9 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
         if (req.method === 'GET' && m[2] === 'document') {
           return send(res, 200, {
             consent: summary(hit), messages: [], textHash: 'mockhash', narrativeHtml: c.narrativeHtml, revocationHtml: s.revokesConsentId ? revocationHtmlOf(s, c) : null,
-            patientSignature: c.signature ? { signerName: c.signature.signerName, function: null, format: c.signature.format, imageBase64: c.signature.imageBase64, signedAt: c.signedAt } : null,
+            patientSignature: c.signature ? { signerName: c.signature.signerName, function: null, format: c.signature.format, imageBase64: c.signature.imageBase64, signedAt: c.signedAt, dynamics: dynSummary(c.signature) } : null,
             guardianCount: s.guardianCount ?? null,
-            secondSignature: c.secondSignature ? { signerName: c.secondSignature.signerName, function: null, format: c.secondSignature.format, imageBase64: c.secondSignature.imageBase64, signedAt: c.signedAt } : null,
+            secondSignature: c.secondSignature ? { signerName: c.secondSignature.signerName, function: null, format: c.secondSignature.format, imageBase64: c.secondSignature.imageBase64, signedAt: c.signedAt, dynamics: dynSummary(c.secondSignature) } : null,
             countersignature: c.counter ? { signerName: c.counter.signerName, function: c.counter.function, format: c.counter.format, imageBase64: c.counter.imageBase64, signedAt: c.counter.signedAt } : null,
           });
         }
@@ -747,6 +812,8 @@ export function createMock({ origin = 'http://localhost:5173', delivery = 'none'
       return sess.consent.id;
     },
     setDeliveryDown: (v) => { deliveryState.down = v; },
+    /** Test helper: switch recording of dynamic signature data ('' = off, 'pointer' | 'pad' | 'auto'). */
+    setDynamics: (src) => { DYN_SOURCE = src; DYN = dynConfig(src); },
     listen: (port = 8080) => new Promise((ok) => server.listen(port, '127.0.0.1', () => ok(server.address().port))),
     close: () => new Promise((ok) => { server.closeAllConnections?.(); server.close(ok); }),
   };

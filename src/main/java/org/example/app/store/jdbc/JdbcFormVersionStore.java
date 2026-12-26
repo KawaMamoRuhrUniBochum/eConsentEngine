@@ -16,7 +16,7 @@ import java.util.Optional;
 
 /** Form versions in PostgreSQL. save() inserts or updates (status and validity of a version can change). */
 public class JdbcFormVersionStore implements FormVersionStore {
-    static final String SQL_UPSERT = "INSERT INTO form_version (id, template_key, template_json, profile_json, status, created_at, activated_at, created_from, validity, min_age_years, max_age_years, signer_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, activated_at = EXCLUDED.activated_at, created_from = EXCLUDED.created_from, validity = EXCLUDED.validity, min_age_years = EXCLUDED.min_age_years, max_age_years = EXCLUDED.max_age_years, signer_role = EXCLUDED.signer_role";
+    static final String SQL_UPSERT = "INSERT INTO form_version (id, template_key, template_json, profile_json, status, created_at, activated_at, created_from, validity, min_age_years, max_age_years, signer_role, placeholder_confirmation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, activated_at = EXCLUDED.activated_at, created_from = EXCLUDED.created_from, validity = EXCLUDED.validity, min_age_years = EXCLUDED.min_age_years, max_age_years = EXCLUDED.max_age_years, signer_role = EXCLUDED.signer_role, placeholder_confirmation = EXCLUDED.placeholder_confirmation";
     static final String SQL_FIND = "SELECT * FROM form_version WHERE id = ?";
     static final String SQL_ALL = "SELECT * FROM form_version ORDER BY created_at, id";
     static final String SQL_DELETE = "DELETE FROM form_version WHERE id = ? AND status = 'DRAFT'";
@@ -42,6 +42,7 @@ public class JdbcFormVersionStore implements FormVersionStore {
             if (v.getMinAgeYears() == null) ps.setNull(10, java.sql.Types.INTEGER); else ps.setInt(10, v.getMinAgeYears());
             if (v.getMaxAgeYears() == null) ps.setNull(11, java.sql.Types.INTEGER); else ps.setInt(11, v.getMaxAgeYears());
             ps.setString(12, v.getSignerRole().name());
+            ps.setString(13, PlaceholderJson.write(v.getPlaceholderConfirmation()));
         });
     }
 
@@ -98,6 +99,7 @@ public class JdbcFormVersionStore implements FormVersionStore {
         max = rs.getInt("max_age_years");
         v.setAgeRange(minAge, rs.wasNull() ? null : max);
         v.setSignerRole(SignerRole.of(rs.getString("signer_role")));
+        v.setPlaceholderConfirmation(PlaceholderJson.read(rs.getString("placeholder_confirmation")));
         return v;
     }
 }

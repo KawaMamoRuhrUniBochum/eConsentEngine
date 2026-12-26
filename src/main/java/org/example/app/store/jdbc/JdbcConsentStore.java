@@ -106,6 +106,7 @@ public class JdbcConsentStore implements ConsentStore {
                 so.put("signerName", sig.getSignerName());
                 so.put("format", sig.getFormat());
                 so.put("imageBase64", sig.getImageBase64());
+                putDynamics(so, sig.getDynamics());
             }
             SignaturePayload second = s.getSecondSignature();
             if (second != null) {
@@ -113,6 +114,7 @@ public class JdbcConsentStore implements ConsentStore {
                 so.put("signerName", second.getSignerName());
                 so.put("format", second.getFormat());
                 so.put("imageBase64", second.getImageBase64());
+                putDynamics(so, second.getDynamics());
             }
         }
         return o.toString();
@@ -133,6 +135,7 @@ public class JdbcConsentStore implements ConsentStore {
             sig.setSignerName(text(so, "signerName"));
             sig.setFormat(text(so, "format"));
             sig.setImageBase64(text(so, "imageBase64"));
+            sig.setDynamics(dynamicsOf(so.get("dynamics")));
             s.setSignature(sig);
         }
         if (o.hasNonNull("secondSignature")) {
@@ -141,9 +144,57 @@ public class JdbcConsentStore implements ConsentStore {
             sig.setSignerName(text(so, "signerName"));
             sig.setFormat(text(so, "format"));
             sig.setImageBase64(text(so, "imageBase64"));
+            sig.setDynamics(dynamicsOf(so.get("dynamics")));
             s.setSecondSignature(sig);
         }
         return s;
+    }
+
+    private static void putDynamics(ObjectNode so, org.example.consent.submission.SignatureDynamics d) {
+        if (d == null) return;
+        ObjectNode o = so.putObject("dynamics");
+        o.put("source", d.getSource());
+        o.put("pointerType", d.getPointerType());
+        o.put("strokeCount", d.getStrokeCount());
+        o.put("pointCount", d.getPointCount());
+        o.put("durationMs", d.getDurationMs());
+        o.put("pressureAvailable", d.isPressureAvailable());
+        if (d.getPressureMean() != null) o.put("pressureMean", d.getPressureMean());
+        if (d.getPressureMax() != null) o.put("pressureMax", d.getPressureMax());
+        o.put("tiltAvailable", d.isTiltAvailable());
+        o.put("twistAvailable", d.isTwistAvailable());
+        o.put("contactSizeAvailable", d.isContactSizeAvailable());
+        o.put("samplesPerSecond", d.getSamplesPerSecond());
+        ObjectNode dev = o.putObject("device");
+        d.getDevice().forEach(dev::put);
+        ArrayNode strokes = o.putArray("strokes");
+        for (java.util.List<double[]> s : d.getStrokes()) {
+            ArrayNode a = strokes.addArray();
+            for (double[] p : s) { ArrayNode pt = a.addArray(); for (double v : p) pt.add(v); }
+        }
+    }
+
+    private static org.example.consent.submission.SignatureDynamics dynamicsOf(JsonNode o) {
+        if (o == null || o.isNull()) return null;
+        org.example.consent.submission.SignatureDynamics d = new org.example.consent.submission.SignatureDynamics();
+        d.setSource(text(o, "source"));
+        java.util.Map<String, String> dev = new java.util.LinkedHashMap<>();
+        o.path("device").fields().forEachRemaining(e -> dev.put(e.getKey(), e.getValue().asText()));
+        d.setDevice(dev);
+        d.setPointerType(text(o, "pointerType"));
+        java.util.List<java.util.List<double[]>> strokes = new java.util.ArrayList<>();
+        for (JsonNode s : o.path("strokes")) {
+            java.util.List<double[]> pts = new java.util.ArrayList<>();
+            for (JsonNode p : s) {
+                double[] v = new double[p.size()];
+                for (int i = 0; i < v.length; i++) v[i] = p.get(i).asDouble();
+                pts.add(v);
+            }
+            strokes.add(pts);
+        }
+        d.setStrokes(strokes);
+        d.recompute();
+        return d;
     }
 
     private static String text(JsonNode o, String field) { return o.hasNonNull(field) ? o.get(field).asText() : null; }

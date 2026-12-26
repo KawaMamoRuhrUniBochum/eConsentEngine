@@ -80,9 +80,22 @@ public class AppConfig {
     @Bean
     SessionService sessionService(FormVersionStore formVersions, SessionStore sessions, ConsentStore consents,
                                   FormRuntime runtime, Clock clock,
-                                  @Value("${econsent.session-ttl-minutes:60}") long ttlMinutes) {
-        return new SessionService(formVersions, sessions, consents, runtime, new SubmissionMapper(clock), clock,
+                                  @Value("${econsent.session-ttl-minutes:60}") long ttlMinutes,
+                                  @Value("${econsent.signature.dynamics.enabled:false}") boolean dynamics,
+                                  @Value("${econsent.signature.dynamics.max-points:20000}") int dynamicsMaxPoints,
+                                  @Value("${econsent.signature.dynamics.notice:Zusätzlich zum Bild Ihrer Unterschrift werden Bewegungsdaten (Verlauf, Zeit und, falls das Gerät es liefert, Stiftdruck) gespeichert. Sie dienen dem Nachweis der Unterschrift.}") String dynamicsNotice,
+                                  @Value("${econsent.signature.dynamics.source:auto}") String dynamicsSource,
+                                  @Value("${econsent.signature.dynamics.capture.pressure:true}") boolean capPressure,
+                                  @Value("${econsent.signature.dynamics.capture.tilt:true}") boolean capTilt,
+                                  @Value("${econsent.signature.dynamics.capture.twist:true}") boolean capTwist,
+                                  @Value("${econsent.signature.dynamics.capture.contact-size:true}") boolean capContact,
+                                  @Value("${econsent.signature.dynamics.capture.device-info:true}") boolean capDevice,
+                                  @Value("${econsent.signature.dynamics.capture.coalesced:true}") boolean capCoalesced) {
+        SessionService service = new SessionService(formVersions, sessions, consents, runtime, new SubmissionMapper(clock), clock,
                 uuids(), Duration.ofMinutes(ttlMinutes));
+        service.setDynamicsPolicy(new org.example.consent.submission.SignatureDynamicsPolicy(dynamics, dynamicsMaxPoints, dynamicsNotice, dynamicsSource,
+                new org.example.consent.submission.SignatureDynamicsPolicy.Capture(capPressure, capTilt, capTwist, capContact, capDevice, capCoalesced)));
+        return service;
     }
 
     @Bean

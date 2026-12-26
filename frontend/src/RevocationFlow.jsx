@@ -66,7 +66,7 @@ export default function RevocationFlow({ sessionId, api, form }) {
       const attempt = memory.attempt();
       const body = buildSubmission({
         blocks: form.blocks, answers: revocationAnswers(form.blocks, rev.acceptedModuleKeys, picked), signerName: name,
-        signatureBase64: padRef.current.toPngBase64(), signedAt: attempt.signedAt, idempotencyKey: attempt.idempotencyKey,
+        signatureBase64: padRef.current.toPngBase64(), dynamics: padRef.current.dynamics(), signedAt: attempt.signedAt, idempotencyKey: attempt.idempotencyKey,
       });
       const r = await api.submit(sessionId, body);
       const stored = { ...r, revocation: true };
@@ -131,7 +131,7 @@ export default function RevocationFlow({ sessionId, api, form }) {
       </label>
       {form.patientName && name === form.patientName && <p className="muted" data-testid="name-prefilled">Ihr Name wurde von der Aufnahme übernommen. Bitte prüfen Sie ihn; Sie können ihn ändern.</p>}
       <p className="muted">Datum: {new Date().toLocaleDateString('de-DE')}</p>
-      <SignaturePad ref={padRef} onChange={setSigned} disabled={busy} label="Unterschriftenfeld" />
+      <SignaturePad ref={padRef} onChange={setSigned} disabled={busy} dynamics={form?.signatureDynamics} label="Unterschriftenfeld" />
       <div className="actions tight">
         <button type="button" className="btn" onClick={() => padRef.current?.undo()} disabled={busy}>Rückgängig</button>
         <button type="button" className="btn" onClick={() => padRef.current?.clear()} disabled={busy}>Löschen</button>

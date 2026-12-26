@@ -184,14 +184,16 @@ export function createApi(baseUrl, fetchImpl = (...args) => fetch(...args)) {
     /** body: {rules: [{code, durationYears, inclusiveEndDay}]} */
     adminSetValidity: async (id, body) => (await request('PUT', `/admin/form-versions/${encodeURIComponent(id)}/validity`, body)).data,
     /** Resolves with {version, blocks, questions, dryRuns, warnings}; 422 with problems when not possible. */
-    adminActivate: async (id, { retireOthers = false, rememberInCatalog = true } = {}) =>
-      (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/activate`, { retireOthers, rememberInCatalog })).data,
+    adminActivate: async (id, { retireOthers = false, rememberInCatalog = true, placeholderReason } = {}) =>
+      (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/activate`,
+        placeholderReason ? { retireOthers, rememberInCatalog, placeholderReason } : { retireOthers, rememberInCatalog })).data,
     adminDeleteDraft: async (id) => { await request('DELETE', `/admin/form-versions/${encodeURIComponent(id)}`); },
     adminRetire: async (id) => (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/retire`)).data,
     adminReactivate: async (id) => (await request('POST', `/admin/form-versions/${encodeURIComponent(id)}/reactivate`)).data,
     adminPreview: async (id) => (await request('GET', `/admin/form-versions/${encodeURIComponent(id)}/preview`)).data,
     listWithdrawalTemplates: async () => (await request('GET', '/admin/gics-withdrawal-templates')).data ?? [],
-    putWithdrawalTemplate: async (slot, file) => (await request('PUT', `/admin/gics-withdrawal-templates/${encodeURIComponent(slot)}`, file)).data,
+    putWithdrawalTemplate: async (slot, file, placeholderReason) =>
+      (await request('PUT', `/admin/gics-withdrawal-templates/${encodeURIComponent(slot)}${placeholderReason ? `?placeholderReason=${encodeURIComponent(placeholderReason)}` : ''}`, file)).data,
     deleteWithdrawalTemplate: async (slot) => { await request('DELETE', `/admin/gics-withdrawal-templates/${encodeURIComponent(slot)}`); },
     listCatalog: async () => (await request('GET', '/admin/policy-validity')).data ?? [],
     putCatalog: async (entry) => (await request('PUT', '/admin/policy-validity', entry)).data,

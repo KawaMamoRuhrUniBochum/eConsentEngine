@@ -495,6 +495,41 @@ What the hash and seal prove: *this institution created exactly this document at
 They do not prove the patient's identity; record how identity was checked. Details and the checks to do once
 (veraPDF, Adobe Reader) are in [`docs/pdf-and-seal.md`](docs/pdf-and-seal.md).
 
+### Recording how a signature is written (biometric signature data)
+
+Besides the image of the signature, the tablet can record **how** it was written. This is off by default (`econsent.signature.dynamics.enabled=false`);
+when it is off the server throws any such data away, whatever a tablet sends. It works with a **pen tablet** (or a finger or mouse) and with an
+**external signature pad** connected to the tablet; both give the same kind of data.
+
+| Data | Pen on the tablet | External pad |
+|---|---|---|
+| Strokes: x, y and time in ms for every sample | yes (all intermediate samples with `capture.coalesced`) | yes |
+| Pressure, tilt (x/y), twist (pen rotation) | what the device reports (a finger or mouse has no pressure) | what the pad reports |
+| Contact width and height | what the browser reports | not defined |
+| Device: user agent, platform, screen, pixel ratio, time zone, start and end time, size of the pad on screen | yes | yes |
+| Pad: vendor, model, serial, firmware, resolution, pressure levels, sample rate | not applicable | what the pad driver reports |
+
+Properties (`econsent.signature.dynamics.*`, all in `application.yml`):
+
+* `enabled`: switch (default `false`).
+* `source`: `pointer` (pen, finger or mouse), `pad` (only an external pad; without a connected pad the signature is still accepted, but without movement data) or `auto` (a connected pad if there is one, otherwise pointer).
+* `capture.pressure`, `capture.tilt`, `capture.twist`, `capture.contact-size`, `capture.device-info`, `capture.coalesced`: each group can be switched off. The server removes a group that is off even when a tablet sends it. Position and time are always kept when the feature is on.
+* `max-points` (default 20000) and `notice` (the sentence the patient reads under the signature field).
+
+What happens with the data: it is stored with the consent (inside the submission), the staff detail page shows a summary (source, strokes, points, duration,
+sample rate, which values were available, device, SHA-256 of the strokes), and the PDF carries a visible header line and the entries
+`ECONSENT_SignatureDynamics_1` (and `_2` for the second legal representative) in its information dictionary, with the SHA-256 of the stored strokes so
+that the PDF can be tied to exactly this data. The summary is always computed again on the server. The data is **not** sent to the delivery target
+(gICS and the FHIR Consent have no place for it). Data that is malformed or too large is dropped; the consent itself stays valid. The countersignature of
+the doctor does not record movement data yet.
+
+**Data protection:** dynamic signature data is biometric data. Before switching it on, agree with your data protection officer on the legal basis, the
+text the patient is told (`notice`) and how long it is kept; it has no separate deletion yet.
+
+**External pad connection:** a pad that the tablet treats as a normal pen input needs nothing more (it appears as a pen). A pad with its own driver or SDK
+is connected by a small piece of code of your deployment that sets `window.eConsentPad` (`connected()`, `info()`, `start(onSample)`, `stop()`; contract in
+`frontend/src/padBridge.js`). The vendor-specific part is not included, and no pad hardware has been tested.
+
 ## Administration: form versions and policy validity
 
 A form version is a gICS exchange-format template (JSON), an MII `StructureDefinition` profile (JSON) and the **validity period of every policy** the template uses.
@@ -527,6 +562,29 @@ The validity is entered by the admin, not read from a fixed file, because it cha
 The catalog holds the default period per policy code. At the first start it is filled from `src/main/resources/policy-validity-rules.json`
 (`econsent.catalog.seed-defaults=false` disables this). After that the admin maintains it: add, change, delete, **export** and **import**
 (same JSON format as the file; import checks the whole file first and can replace the catalog). The catalog is stored like the other data (see [Storage](#storage-memory-or-postgresql)).
+
+### Leftover placeholders in the template text
+
+Templates from gICS often contain text the hospital has to fill in (biobank operator, treating institution, contact point). The engine never
+changes the template text (it must stay identical to gICS), so it **checks** it instead. When a draft is created, and again at activation, the
+template (and the modules it uses) is scanned for:
+
+| Kind | Example |
+|---|---|
+| `PLACEHOLDER` | bracket text such as `[Name des Biobank-Betreibers]` |
+| `CHOICE` | bracket text with "falls zutreffend" / "if applicable" |
+| `RED` | text coloured red (the usual "fill this in" marker) |
+| `NOTE` | words like ANPASSEN, TODO, FIXME, "bitte ergänzen", "hier einfügen", Platzhalter |
+
+* The version page lists every finding with its place (template or module). The draft list shows a warning with the count.
+* **Activation is blocked** while there are findings, unless the admin enters a **reason** (at least 10 characters). The reason, the user and the
+  time are stored with the form version, shown on its page and written to the audit log (`form.placeholders.confirmed`).
+* The clean way: fix the text in gICS (new template version), upload it, activate it without a reason.
+* The one-step upload (`POST /form-versions`) is refused with `422` (stage `placeholders`) when a template has findings; use the draft flow.
+* The bundled MII templates (1.7.b with PROM and 1.6.d) contain such bracket text in their official wording. They are registered at start with an automatic reason ("Bundled MII template as published ...", user `system (bootstrap)`), so the version page shows the confirmation. For real use upload your hospital's own template with the text fixed in gICS.
+* The **gICS withdrawal templates** (partial / full) are checked the same way: `PUT /admin/gics-withdrawal-templates/{slot}?placeholderReason=...`
+  (audit action `withdrawal.placeholders.confirmed`). Without a reason the answer is `422` with the findings.
+* Stored in column `placeholder_confirmation` (migration `V7`).
 
 ### Bundled forms and the one-step upload
 
@@ -796,6 +854,8 @@ The engine under `consent/` can also be used as a library; see `FormToConsentInt
 | `UPDATE ... is not allowed` / `cannot be changed` from the database | Intended: signed consents and PDFs are protected by database triggers. Only the countersignature can be added, once. |
 
 ## Known limits
+
+* Biometric signature data: no vendor driver for external signature pads is included (only the `window.eConsentPad` contract), the doctor's countersignature records none, it is not sent to gICS or the FHIR server, and it has no separate retention or deletion yet.
 
 * With `econsent.storage=memory` (default) all data is lost on restart; use `postgres` for real use.
 * Form versions, consents and PDFs are never deleted by the application; there is no retention or deletion function yet (needed for GDPR erasure and retention rules).

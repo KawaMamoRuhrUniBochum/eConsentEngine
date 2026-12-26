@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AdminNav, Chip, ErrorPanel, PageTitle } from './Common.jsx';
 import Html from './Html.jsx';
-import { buildValidityRequest, canActivate, readAgeRange, SIGNER_ROLES, describeAdminError, describeValidity, missingRows, rowProblem, sourceInfo, toEditRows, versionStatusInfo } from './admin.js';
+import { buildValidityRequest, canActivate, groupPlaceholders, PLACEHOLDER_KINDS, placeholderReasonOk, readAgeRange, SIGNER_ROLES, describeAdminError, describeValidity, missingRows, rowProblem, sourceInfo, toEditRows, versionStatusInfo } from './admin.js';
 import { formatDateTime } from './staff.js';
 import { useLoad } from './useLoad.js';
 
@@ -19,6 +19,7 @@ export default function AdminVersion({ api, id }) {
   const [ageEdit, setAgeEdit] = useState(null); // {min, max} as typed, null: not edited
   const [ageSaved, setAgeSaved] = useState(false);
   const [roleSaved, setRoleSaved] = useState(false);
+  const [reason, setReason] = useState('');
 
   useEffect(() => { if (v && !dirty) setRows(toEditRows(v.policies)); }, [v, dirty]);
 
@@ -38,7 +39,7 @@ export default function AdminVersion({ api, id }) {
   const activate = () => guard(async () => {
     await api.adminSetValidity(id, buildValidityRequest(rows));
     setDirty(false);
-    const r = await api.adminActivate(id, { retireOthers, rememberInCatalog: remember });
+    const r = await api.adminActivate(id, { retireOthers, rememberInCatalog: remember, placeholderReason: v.placeholders?.length ? reason.trim() : undefined });
     setResult(r);
     await reload(true);
   });
@@ -198,6 +199,30 @@ export default function AdminVersion({ api, id }) {
         </div>
       )}
 
+      {draft && v.placeholders?.length > 0 && (
+        <section className="panel error no-print" role="alert" aria-label="Offene Platzhalter" data-testid="placeholders">
+          <h2>Der Text enthält noch {v.placeholders.length} offene Stellen</h2>
+          <p>Die Vorlage enthält Platzhalter, die das Krankenhaus noch ausfüllen oder entscheiden muss (zum Beispiel Name der Einrichtung, Träger der Biobank,
+            „falls zutreffend“). Ein Formular mit solchen Stellen darf nicht an Patientinnen und Patienten gehen. Empfohlen: den Text in gICS anpassen
+            und eine neue Version hochladen. Nur wenn der Text bewusst so verwendet werden soll, kann er mit einer Begründung aktiviert werden.</p>
+          {groupPlaceholders(v.placeholders).map((g) => (
+            <div key={g.where}>
+              <p><strong>{g.where}</strong></p>
+              <ul>{g.items.map((f, i) => <li key={`${g.where}-${i}`}>{f.text} <span className="muted">({PLACEHOLDER_KINDS[f.kind] ?? f.kind})</span></li>)}</ul>
+            </div>
+          ))}
+          <label>Begründung für die Aktivierung (mindestens 10 Zeichen, wird protokolliert)
+            <textarea rows="3" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="placeholder-reason" /></label>
+        </section>
+      )}
+      {!draft && v.placeholderConfirmation && (
+        <section className="panel" data-testid="placeholder-confirmation" aria-label="Aktiviert mit offenen Platzhaltern">
+          <h2>Mit offenen Platzhaltern aktiviert</h2>
+          <p>{v.placeholderConfirmation.count} offene Stelle(n) im Text. Begründung von {v.placeholderConfirmation.by} am {formatDateTime(v.placeholderConfirmation.at)}:</p>
+          <blockquote>{v.placeholderConfirmation.reason}</blockquote>
+        </section>
+      )}
+
       {draft && (
         <section className="panel no-print" aria-label="Aktivieren">
           <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} data-testid="remember" />
@@ -206,12 +231,13 @@ export default function AdminVersion({ api, id }) {
             {' '}Andere aktive Versionen dieser Vorlage außer Betrieb nehmen</label>
           <div className="rowactions left">
             <button type="button" className="btn" onClick={save} disabled={busy || !dirty} data-testid="save">Speichern</button>
-            <button type="button" className="btn primary" onClick={activate} disabled={busy || !canActivate(rows) || rows.some((r) => rowProblem(r))} data-testid="activate">
+            <button type="button" className="btn primary" onClick={activate} disabled={busy || !canActivate(rows) || rows.some((r) => rowProblem(r)) || (v.placeholders?.length > 0 && !placeholderReasonOk(reason))} data-testid="activate">
               Prüfen und aktivieren
             </button>
             <button type="button" className="btn" onClick={showPreview} disabled={busy} data-testid="preview">Vorschau des Formulars</button>
             <button type="button" className="btn danger" onClick={discard} disabled={busy} data-testid="discard">Entwurf löschen</button>
           </div>
+          {v.placeholders?.length > 0 && !placeholderReasonOk(reason) && <p className="muted" data-testid="placeholder-hint">Aktivieren ist erst möglich, wenn eine Begründung für die offenen Stellen eingetragen ist.</p>}
           {!canActivate(rows) && rows.length > 0 && <p className="muted" data-testid="activate-hint">Aktivieren ist erst möglich, wenn jede Policy eine Gültigkeitsdauer hat.</p>}
         </section>
       )}

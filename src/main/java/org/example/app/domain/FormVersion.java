@@ -28,6 +28,7 @@ public final class FormVersion {
     private volatile Integer minAgeYears;
     private volatile Integer maxAgeYears;
     private volatile SignerRole signerRole = SignerRole.PATIENT;
+    private volatile PlaceholderConfirmation placeholderConfirmation;
 
     public FormVersion(String id, String templateKey, String templateJson, String profileJson,
                        FormVersionStatus status, Instant createdAt) {
@@ -84,6 +85,10 @@ public final class FormVersion {
     public SignerRole getSignerRole() { return signerRole; }
     public void setSignerRole(SignerRole role) { this.signerRole = role == null ? SignerRole.PATIENT : role; }
     public boolean isGuardianForm() { return signerRole == SignerRole.GUARDIAN; }
+
+    /** Set when the version was activated although the template still had placeholders (reason, who, when); otherwise null. */
+    public PlaceholderConfirmation getPlaceholderConfirmation() { return placeholderConfirmation; }
+    public void setPlaceholderConfirmation(PlaceholderConfirmation c) { this.placeholderConfirmation = c; }
 
     public void setAgeRange(Integer min, Integer max) {
         checkAgeRange(min, max);

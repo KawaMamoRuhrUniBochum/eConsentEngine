@@ -28,5 +28,12 @@ public class AuditService {
         }
     }
 
+    /** Logs an action of the person whose request is being handled (see CurrentUser). */
+    public void logCurrent(String action, String targetType, String targetId, String detail) {
+        CurrentUser.Principal u = CurrentUser.get();
+        String roles = u == null ? "" : u.roles().stream().map(Enum::name).sorted().collect(java.util.stream.Collectors.joining(","));
+        log(u == null ? null : u.username(), roles, action, targetType, targetId, SUCCESS, null, detail);
+    }
+
     public AuditStore store() { return store; }
 }

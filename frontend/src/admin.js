@@ -98,6 +98,39 @@ export function describeAdminError(e) {
   }
 }
 
+/** Leftover placeholders in a template: what the hospital still has to fill in or decide. */
+export const PLACEHOLDER_KINDS = {
+  PLACEHOLDER: 'Platzhalter',
+  CHOICE: 'Auswahl („falls zutreffend“)',
+  RED: 'Rot markierter Text',
+  NOTE: 'Hinweis im Text',
+};
+export const MIN_PLACEHOLDER_REASON = 10;
+
+/** true when the reason is long enough (the server checks the same). */
+export function placeholderReasonOk(text) { return (text ?? '').trim().length >= MIN_PLACEHOLDER_REASON; }
+
+/** true when the server refused because of leftover placeholders (stage "placeholders"): the admin may confirm with a reason. */
+export function isPlaceholderRejection(err) {
+  return err?.kind === 'rejected' && (err.problems ?? []).some((p) => p?.stage === 'placeholders');
+}
+
+/** The finding lines of such a refusal (without the summary line). */
+export function placeholderLines(err) {
+  return (err?.problems ?? []).filter((p) => p?.stage === 'placeholders').map((p) => p.message).slice(1);
+}
+
+/** Findings grouped by place ("Modul X"), for display. */
+export function groupPlaceholders(list) {
+  const out = [];
+  for (const f of list ?? []) {
+    let g = out.find((x) => x.where === f.where);
+    if (!g) { g = { where: f.where, items: [] }; out.push(g); }
+    g.items.push(f);
+  }
+  return out;
+}
+
 /** Download of a text file in the browser. */
 export function downloadText(filename, text, doc = document) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));

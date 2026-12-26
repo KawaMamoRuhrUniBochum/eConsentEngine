@@ -176,3 +176,46 @@ describe('who signs', () => {
     expect(isGuardianForm(null)).toBe(false);
   });
 });
+
+import { groupPlaceholders, isPlaceholderRejection, MIN_PLACEHOLDER_REASON, placeholderLines, placeholderReasonOk } from './admin.js';
+
+describe('leftover placeholders', () => {
+  it('needs a reason of at least 10 characters (not counting blanks around it)', () => {
+    expect(MIN_PLACEHOLDER_REASON).toBe(10);
+    expect(placeholderReasonOk('')).toBe(false);
+    expect(placeholderReasonOk(undefined)).toBe(false);
+    expect(placeholderReasonOk('   kurz   ')).toBe(false);
+    expect(placeholderReasonOk('Datenschutz prüft den Text')).toBe(true);
+    expect(placeholderReasonOk('0123456789')).toBe(true);
+  });
+
+  it('recognises the refusal and its lines', () => {
+    const err = new ApiError({ kind: 'rejected', status: 422, problems: [
+      { stage: 'placeholders', message: '2 leftover placeholder(s) in the template. Fix ...' },
+      { stage: 'placeholders', message: 'Modul A: [Name]' }, { stage: 'placeholders', message: 'Modul B: [Adresse]' }] });
+    expect(isPlaceholderRejection(err)).toBe(true);
+    expect(placeholderLines(err)).toEqual(['Modul A: [Name]', 'Modul B: [Adresse]']);
+    expect(isPlaceholderRejection(new ApiError({ kind: 'rejected', problems: [{ stage: 'validity', message: 'x' }] }))).toBe(false);
+    expect(isPlaceholderRejection(new ApiError({ kind: 'conflict' }))).toBe(false);
+    expect(isPlaceholderRejection(null)).toBe(false);
+  });
+
+  it('groups findings by place, keeping the order', () => {
+    const g = groupPlaceholders([{ where: 'Modul A', text: '1' }, { where: 'Modul B', text: '2' }, { where: 'Modul A', text: '3' }]);
+    expect(g.map((x) => [x.where, x.items.map((i) => i.text)])).toEqual([['Modul A', ['1', '3']], ['Modul B', ['2']]]);
+    expect(groupPlaceholders(undefined)).toEqual([]);
+  });
+
+  it('sends the reason with the activation and as a query parameter with a withdrawal template', async () => {
+    const calls = [];
+    const api = createApi('http://h', async (url, init) => { calls.push(`${init.method} ${url} ${init.body ?? ''}`); return { ok: true, status: 200, text: async () => '{}' }; });
+    await api.adminActivate('v1', { retireOthers: false, rememberInCatalog: true, placeholderReason: 'Text wird geprüft' });
+    await api.adminActivate('v1', {});
+    await api.putWithdrawalTemplate('PARTIAL', { a: 1 }, 'Stelle folgt vor dem Start');
+    expect(calls).toEqual([
+      'POST http://h/admin/form-versions/v1/activate {"retireOthers":false,"rememberInCatalog":true,"placeholderReason":"Text wird geprüft"}',
+      'POST http://h/admin/form-versions/v1/activate {"retireOthers":false,"rememberInCatalog":true}',
+      'PUT http://h/admin/gics-withdrawal-templates/PARTIAL?placeholderReason=Stelle%20folgt%20vor%20dem%20Start {"a":1}',
+    ]);
+  });
+});

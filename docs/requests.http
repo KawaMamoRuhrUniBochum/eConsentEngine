@@ -38,6 +38,12 @@ GET http://localhost:8080/form-versions
 ### 2a. (only for a form whose signer role is GUARDIAN) the session needs "guardianCount": 1 or 2, and the tablet submission
 ###     then carries "secondSignature" when it is 2. Set the role with: PUT /admin/form-versions/{id}/signer-role {"signerRole":"GUARDIAN"}
 
+### 1a. Leftover placeholders (red / bracket text in the template): activation is refused with 422 (stage "placeholders") and lists them.
+###     Fix the text in gICS and upload a new version, or activate with a reason (at least 10 characters; stored and audit-logged):
+###     POST http://localhost:8080/admin/form-versions/{{draftId}}/activate
+###     { "retireOthers": true, "rememberInCatalog": false, "placeholderReason": "Hospital data is added by the station before use" }
+###     The same for the gICS withdrawal templates: PUT /admin/gics-withdrawal-templates/PARTIAL?placeholderReason=...  (multipart file)
+
 ### 2. Staff start a session for a patient
 POST http://localhost:8080/sessions
 X-CSRF-Token: {{csrf}}
@@ -68,6 +74,10 @@ Content-Type: application/json
   "signature": { "signerName": "Max Mustermann", "format": "png", "imageBase64": "AQID" },
   "signedAt": "2026-12-15T10:00:00Z"
 }
+
+###     Optional, only when econsent.signature.dynamics.enabled=true: "signature" may carry "dynamics", for example
+###     { "source": "pointer-events", "pointerType": "pen", "device": {"userAgent": "..."}, "strokes": [[[x, y, t, pressure, tiltX, tiltY, twist, contactWidth, contactHeight], ...]] }
+###     (x, y 0..1 of the pad, t in ms). With the feature off it is ignored. See the Readme, "biometric signature data".
 
 ### 5. Result and the FHIR Consent (use the consentId from step 4)
 GET http://localhost:8080/consents/{{consentId}}

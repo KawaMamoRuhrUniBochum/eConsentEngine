@@ -40,7 +40,11 @@ public final class Dtos {
     /** What the tablet renders. The blocks come in display order. */
     public record SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml,
                           List<FormBlock> blocks, RevocationDto revocation, String patientName, String patientBirthDate,
-                          String signerRole, Integer guardianCount) {
+                          String signerRole, Integer guardianCount, SignatureDynamicsConfigDto signatureDynamics) {
+        public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks,
+                              RevocationDto revocation, String patientName, String patientBirthDate, String signerRole, Integer guardianCount) {
+            this(sessionId, templateKey, headerHtml, titleHtml, blocks, revocation, patientName, patientBirthDate, signerRole, guardianCount, null);
+        }
         public SessionFormDto(String sessionId, String templateKey, String headerHtml, String titleHtml, List<FormBlock> blocks,
                               RevocationDto revocation, String patientName, String patientBirthDate) {
             this(sessionId, templateKey, headerHtml, titleHtml, blocks, revocation, patientName, patientBirthDate, "PATIENT", null);
@@ -70,7 +74,27 @@ public final class Dtos {
                                     String countersignerName, String revokesConsentId, String revocationSessionId,
                                     String revocationConsentId) { }
 
-    public record SignatureDto(String signerName, String function, String format, String imageBase64, Instant signedAt) { }
+    public record SignatureDto(String signerName, String function, String format, String imageBase64, Instant signedAt,
+                               DynamicsSummaryDto dynamics) {
+        public SignatureDto(String signerName, String function, String format, String imageBase64, Instant signedAt) {
+            this(signerName, function, format, imageBase64, signedAt, null);
+        }
+    }
+
+    /** What the tablet is told about recording how a signature is written (biometric data); `enabled` false means: record nothing. */
+    public record SignatureDynamicsConfigDto(boolean enabled, String source, String notice, boolean pressure, boolean tilt, boolean twist,
+                                             boolean contactSize, boolean deviceInfo, boolean coalesced) { }
+
+    /** The summary of the stored dynamic signature data, without the strokes. `sha256` is also written into the PDF. */
+    public record DynamicsSummaryDto(String source, String pointerType, int strokeCount, int pointCount, long durationMs, double samplesPerSecond,
+                                     boolean pressure, boolean tilt, boolean twist, boolean contactSize,
+                                     java.util.Map<String, String> device, String sha256, String text) {
+        public static DynamicsSummaryDto of(org.example.consent.submission.SignatureDynamics d) {
+            return d == null ? null : new DynamicsSummaryDto(d.getSource(), d.getPointerType(), d.getStrokeCount(), d.getPointCount(),
+                    d.getDurationMs(), d.getSamplesPerSecond(), d.isPressureAvailable(), d.isTiltAvailable(), d.isTwistAvailable(),
+                    d.isContactSizeAvailable(), d.getDevice(), d.strokesSha256(), d.summaryText());
+        }
+    }
 
     /** Everything needed to show and print the signed consent. */
     public record ConsentDocumentDto(ConsentSummaryDto consent, List<String> messages, String textHash,
@@ -109,7 +133,21 @@ public final class Dtos {
     public record AdminFormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt,
                                       Instant activatedAt, String createdFrom, String templateSha256, String profileSha256,
                                       List<PolicyValidityDto> policies, int missingCount, boolean readyToActivate,
-                                      boolean legacyRules, Integer minAgeYears, Integer maxAgeYears, String signerRole) { }
+                                      boolean legacyRules, Integer minAgeYears, Integer maxAgeYears, String signerRole,
+                                      List<PlaceholderDto> placeholders, PlaceholderConfirmationDto placeholderConfirmation) {
+        public AdminFormVersionDto(String id, String templateKey, FormVersionStatus status, Instant createdAt,
+                                   Instant activatedAt, String createdFrom, String templateSha256, String profileSha256,
+                                   List<PolicyValidityDto> policies, int missingCount, boolean readyToActivate,
+                                   boolean legacyRules, Integer minAgeYears, Integer maxAgeYears, String signerRole) {
+            this(id, templateKey, status, createdAt, activatedAt, createdFrom, templateSha256, profileSha256, policies, missingCount,
+                    readyToActivate, legacyRules, minAgeYears, maxAgeYears, signerRole, List.of(), null);
+        }
+    }
+
+    /** Text of a template that the hospital still has to fill in or decide (kind PLACEHOLDER, CHOICE, RED, NOTE). */
+    public record PlaceholderDto(String kind, String where, String text) { }
+
+    public record PlaceholderConfirmationDto(String reason, String by, Instant at, int count) { }
 
     /** Both limits optional (null = no limit), whole years, inclusive. */
     public record AgeRangeRequest(Integer minAgeYears, Integer maxAgeYears) { }
@@ -126,7 +164,9 @@ public final class Dtos {
 
     public record SetValidityRequest(List<ValidityEntryRequest> rules) { }
 
-    public record ActivateRequest(Boolean retireOthers, Boolean rememberInCatalog) { }
+    public record ActivateRequest(Boolean retireOthers, Boolean rememberInCatalog, String placeholderReason) {
+        public ActivateRequest(Boolean retireOthers, Boolean rememberInCatalog) { this(retireOthers, rememberInCatalog, null); }
+    }
 
     public record CatalogEntryDto(String code, String display, int durationYears, boolean inclusiveEndDay, Instant updatedAt) { }
 

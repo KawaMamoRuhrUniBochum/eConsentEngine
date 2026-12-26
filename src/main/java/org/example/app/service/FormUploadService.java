@@ -108,6 +108,15 @@ public class FormUploadService {
      * @throws FormCheckFailedException with every problem found (nothing is stored)
      */
     public UploadResult upload(byte[] templateBytes, byte[] profileBytes, String templateKey) {
+        return upload(templateBytes, profileBytes, templateKey, null, null);
+    }
+
+    /**
+     * Same, with a reason for leftover placeholders in the template text (at least 10 characters). It is meant for the bundled
+     * templates that are registered at start, whose text is published as it is; the reason and the actor are stored with the
+     * version like at the activation of a draft. The REST upload passes none and is refused when the scanner finds anything.
+     */
+    public UploadResult upload(byte[] templateBytes, byte[] profileBytes, String templateKey, String placeholderReason, String actor) {
         List<CheckProblem> problems = new ArrayList<>();
         String templateJson = decode("template", templateBytes, problems);
         String profileJson = decode("profile", profileBytes, problems);
@@ -125,12 +134,26 @@ public class FormUploadService {
             }
         }
         if (!problems.isEmpty()) throw new FormCheckFailedException(problems);
+        List<PlaceholderScanner.Finding> leftovers = PlaceholderScanner.scan(templateJson, key);
 
         String id = formVersions.newId();
         FormVersion candidate = new FormVersion(id, key, templateJson, profileJson, FormVersionStatus.ACTIVE, clock.instant());
         candidate.setValidity(rows);
-        CheckOutcome outcome = check(candidate);
+        CheckOutcome outcome = check(candidate); // the engine problems come first, then the placeholders
+        if (!leftovers.isEmpty()) {
+            if (placeholderReason == null) { // no way to confirm in one step: the draft flow asks for the reason
+                problems.add(new CheckProblem("placeholders", leftovers.size() + " leftover placeholder(s) in the template (for example "
+                        + leftovers.get(0).text() + "). Fix the text in gICS, or upload the files as a draft and activate it with a reason."));
+                throw new FormCheckFailedException(problems);
+            }
+            PlaceholderScanner.require(leftovers, "the template", placeholderReason);
+        }
         FormVersion stored = formVersions.register(id, key, templateJson, profileJson, rows);
+        if (!leftovers.isEmpty()) {
+            stored.setPlaceholderConfirmation(new org.example.app.domain.PlaceholderConfirmation(placeholderReason.trim(),
+                    actor == null || actor.isBlank() ? "unknown" : actor, clock.instant(), leftovers.size()));
+            formVersions.update(stored);
+        }
         logger.info("Form version {} accepted: {} (template {}, profile {})", id, key,
                 stored.getTemplateSha256(), stored.getProfileSha256());
         return new UploadResult(stored, outcome.form.getBlocks().size(), outcome.form.questions().size(),
@@ -164,6 +187,8 @@ public class FormUploadService {
             }
         }
         if (rows.isEmpty()) warnings.add("The template uses no policies with a FHIR policy code");
+        int leftovers = PlaceholderScanner.scan(templateJson, key).size();
+        if (leftovers > 0) warnings.add(leftovers + " leftover placeholder(s) in the template text (see the version page). Activation needs a reason, or fix the text in gICS and upload a new version.");
         logger.info("Draft {} created: {} ({} policies, {} without validity)", draft.getId(), key, rows.size(),
                 draft.missingValidity().size());
         return new DraftResult(draft, warnings);
@@ -231,8 +256,18 @@ public class FormUploadService {
      * @param remember     adds periods that were entered here to the catalog (only for codes the catalog does not have)
      */
     public UploadResult activate(String draftId, boolean retireOthers, boolean remember) {
+        return activate(draftId, retireOthers, remember, null, null);
+    }
+
+    /**
+     * Same, with the confirmation for leftover placeholders in the template text: without a reason (at least 10 characters) the
+     * activation is refused while the scanner finds any. The reason, the person and the time are kept with the version.
+     */
+    public UploadResult activate(String draftId, boolean retireOthers, boolean remember, String placeholderReason, String actor) {
         FormVersion v = formVersions.get(draftId);
         if (!v.isDraft()) throw new ConflictException("Only a draft can be activated (state " + v.getStatus() + ")");
+        List<PlaceholderScanner.Finding> leftovers = PlaceholderScanner.scan(v.getTemplateJson(), v.getTemplateKey());
+        PlaceholderScanner.require(leftovers, "the template", placeholderReason);
 
         List<CheckProblem> problems = new ArrayList<>();
         for (PolicyValidity r : v.getValidity()) {
@@ -247,6 +282,11 @@ public class FormUploadService {
         runtime.discard(draftId);
         CheckOutcome outcome = check(v);
         FormVersion active = formVersions.activate(draftId);
+        if (!leftovers.isEmpty()) {
+            active.setPlaceholderConfirmation(new org.example.app.domain.PlaceholderConfirmation(placeholderReason.trim(),
+                    actor == null || actor.isBlank() ? "unknown" : actor, clock.instant(), leftovers.size()));
+            formVersions.update(active);
+        }
 
         if (remember) {
             for (PolicyValidity r : active.getValidity()) {
@@ -263,6 +303,11 @@ public class FormUploadService {
         logger.info("Draft {} activated: {}", draftId, active.getTemplateKey());
         return new UploadResult(active, outcome.form.getBlocks().size(), outcome.form.questions().size(),
                 outcome.dryRuns, outcome.warnings);
+    }
+
+    /** The placeholders the scanner finds in the template of this version. */
+    public List<PlaceholderScanner.Finding> placeholders(FormVersion v) {
+        return PlaceholderScanner.scan(v.getTemplateJson(), v.getTemplateKey());
     }
 
     /** The form as a tablet would show it, for the admin to read before activation. Works for drafts (institution name is a placeholder). */

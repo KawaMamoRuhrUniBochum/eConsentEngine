@@ -1,5 +1,7 @@
 package org.example.app.web;
 
+import org.example.app.auth.AuditService;
+import org.example.app.auth.CurrentUser;
 import org.example.app.domain.FormVersion;
 import org.example.app.domain.PolicyValidity;
 import org.example.app.service.FormUploadService;
@@ -29,11 +31,13 @@ public class AdminController {
     private final FormVersionService versions;
     private final FormUploadService uploads;
     private final PolicyCatalogService catalog;
+    private final AuditService audit;
 
-    public AdminController(FormVersionService versions, FormUploadService uploads, PolicyCatalogService catalog) {
+    public AdminController(FormVersionService versions, FormUploadService uploads, PolicyCatalogService catalog, AuditService audit) {
         this.versions = versions;
         this.uploads = uploads;
         this.catalog = catalog;
+        this.audit = audit;
     }
 
     // ---- form versions ----
@@ -41,7 +45,7 @@ public class AdminController {
     /** All versions, newest first: drafts, active and retired. */
     @GetMapping("/form-versions")
     public List<Dtos.AdminFormVersionDto> list() {
-        return versions.listAll().stream().map(AdminController::dto).toList();
+        return versions.listAll().stream().map(this::dto).toList();
     }
 
     @GetMapping("/form-versions/{id}")
@@ -98,7 +102,11 @@ public class AdminController {
     public Dtos.AdminActivationDto activate(@PathVariable("id") String id, @RequestBody(required = false) Dtos.ActivateRequest body) {
         boolean retireOthers = body != null && Boolean.TRUE.equals(body.retireOthers());
         boolean remember = body == null || body.rememberInCatalog() == null || body.rememberInCatalog();
-        UploadResult r = uploads.activate(id, retireOthers, remember);
+        UploadResult r = uploads.activate(id, retireOthers, remember, body == null ? null : body.placeholderReason(), CurrentUser.name());
+        if (r.version().getPlaceholderConfirmation() != null) {
+            audit.logCurrent("form.placeholders.confirmed", "form", id, r.version().getPlaceholderConfirmation().count()
+                    + " placeholder(s) accepted: " + r.version().getPlaceholderConfirmation().reason());
+        }
         return new Dtos.AdminActivationDto(dto(r.version()), r.blocks(), r.questions(), r.dryRuns(), r.warnings());
     }
 
@@ -165,14 +173,17 @@ public class AdminController {
 
     // ---- mapping ----
 
-    private static Dtos.AdminFormVersionDto dto(FormVersion v) {
+    private Dtos.AdminFormVersionDto dto(FormVersion v) {
         List<Dtos.PolicyValidityDto> policies = v.getValidity().stream().map(p -> new Dtos.PolicyValidityDto(
                 p.code(), p.display(), p.durationYears(), p.inclusiveEndDay(), p.modules(), p.source())).toList();
         int missing = v.missingValidity().size();
         return new Dtos.AdminFormVersionDto(v.getId(), v.getTemplateKey(), v.getStatus(), v.getCreatedAt(), v.getActivatedAt(),
                 v.getCreatedFrom(), v.getTemplateSha256(), v.getProfileSha256(), policies, missing,
                 v.isDraft() && missing == 0 && !policies.isEmpty(), policies.isEmpty() && !v.isDraft(),
-                v.getMinAgeYears(), v.getMaxAgeYears(), v.getSignerRole().name());
+                v.getMinAgeYears(), v.getMaxAgeYears(), v.getSignerRole().name(),
+                v.isDraft() ? uploads.placeholders(v).stream().map(f -> new Dtos.PlaceholderDto(f.kind(), f.where(), f.text())).toList() : List.of(),
+                v.getPlaceholderConfirmation() == null ? null : new Dtos.PlaceholderConfirmationDto(v.getPlaceholderConfirmation().reason(),
+                        v.getPlaceholderConfirmation().by(), v.getPlaceholderConfirmation().at(), v.getPlaceholderConfirmation().count()));
     }
 
     private static Dtos.CatalogEntryDto dto(PolicyCatalogStore.Entry e) {

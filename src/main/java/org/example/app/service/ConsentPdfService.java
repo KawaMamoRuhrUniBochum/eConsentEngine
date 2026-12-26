@@ -150,11 +150,25 @@ public class ConsentPdfService {
                     when(cs.getSignedAt()), cs.getImageData(), "Unterschrift im Format " + cs.getFormat() + " nicht darstellbar"));
         }
 
-        if (s.isRevocation()) return revocationModel(c, s, header, form, given, sigs);
+        Map<String, String> meta = new java.util.LinkedHashMap<>();
+        List<String> dynLines = new ArrayList<>();
+        addDynamics(ps, guardians && s.getGuardianCount() == 2 ? "Sorgeberechtigte/r 1" : guardians ? "Sorgeberechtigte/r" : "Patient/in", "1", dynLines, meta);
+        if (guardians) addDynamics(ps2, "Sorgeberechtigte/r 2", "2", dynLines, meta);
+
+        if (s.isRevocation()) return revocationModel(c, s, header, form, given, sigs, meta, dynLines);
+        header.addAll(dynLines);
 
         String footer = "Einwilligung " + c.getId() + "  ·  Hash des Einwilligungstextes (SHA-256): " + nz(c.getTextHash());
         return new PdfDocumentModel("Einwilligungserklärung", header, HtmlToBlocks.convert(c.getNarrativeHtml()),
-                answers, sigs, footer, clock.instant());
+                answers, sigs, footer, clock.instant(), meta);
+    }
+
+    /** A visible line in the header and a PDF information entry (summary and SHA-256 of the stored strokes) when dynamic signature data was kept. */
+    private static void addDynamics(SignaturePayload p, String who, String no, List<String> header, Map<String, String> meta) {
+        if (p == null || p.getDynamics() == null) return;
+        var d = p.getDynamics();
+        header.add(who + ": " + d.summaryText());
+        meta.put("ECONSENT_SignatureDynamics_" + no, d.summaryText() + "; SHA-256 der gespeicherten Strichdaten: " + d.strokesSha256());
     }
 
     /** What a Widerruf says: the answers table lines, the statement, and the consent it withdraws. */
@@ -197,14 +211,16 @@ public class ConsentPdfService {
      * The footer carries the hash of the statement text; the hash of the consent text belongs to the withdrawn consent.
      */
     private PdfDocumentModel revocationModel(StoredConsent c, ConsentSession s, List<String> header, FormDefinition form,
-                                             Map<String, Answer> given, List<PdfDocumentModel.SignatureSection> sigs) {
+                                             Map<String, Answer> given, List<PdfDocumentModel.SignatureSection> sigs,
+                                             Map<String, String> meta, List<String> dynLines) {
         RevocationParts parts = revocationParts(c, s, form, given);
         header.set(header.size() - 1, "Widerruf Nr. " + c.getId());
         header.add("Widerrufene Einwilligung Nr. " + parts.original().getId());
+        header.addAll(dynLines);
         String footer = "Widerruf " + c.getId() + "  ·  Hash des Widerrufstextes (SHA-256): "
                 + sha256(parts.statement().plain().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return new PdfDocumentModel("Widerruf der Einwilligung", header, HtmlToBlocks.convert(parts.statement().html()),
-                parts.lines(), sigs, footer, clock.instant());
+                parts.lines(), sigs, footer, clock.instant(), meta);
     }
 
     /** The name the template gives the question: title, else short text, else label, else the technical module name. */

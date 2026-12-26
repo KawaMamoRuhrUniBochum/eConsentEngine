@@ -100,4 +100,18 @@ public class PdfBoxConsentRendererTest {
             assertEquals(1, doc.getNumberOfPages());
         }
     }
+
+    @Test
+    @DisplayName("extra metadata entries (dynamic signature data) are written into the information dictionary; bad keys are skipped")
+    void extraMetadata() throws Exception {
+        java.util.Map<String, String> meta = new java.util.LinkedHashMap<>();
+        meta.put("ECONSENT_SignatureDynamics_1", "Dynamische Unterschriftsdaten erfasst: Stift; SHA-256 der gespeicherten Strichdaten: abc");
+        meta.put("bad key with spaces", "x");
+        PdfDocumentModel m = new PdfDocumentModel("Titel", List.of("Zeile"), List.of(), List.of(), List.of(), "Fuß", Instant.parse("2026-12-26T08:00:00Z"), meta);
+        try (PDDocument doc = PDDocument.load(new PdfBoxConsentRenderer().render(m))) {
+            var info = doc.getDocumentInformation();
+            assertTrue(info.getCustomMetadataValue("ECONSENT_SignatureDynamics_1").contains("SHA-256"));
+            assertNull(info.getCustomMetadataValue("bad key with spaces"));
+        }
+    }
 }

@@ -35,6 +35,8 @@ public class SessionService {
 
     private static final Logger logger = LoggerFactory.getLogger(SessionService.class);
 
+    private org.example.consent.submission.SignatureDynamicsPolicy dynamicsPolicy = org.example.consent.submission.SignatureDynamicsPolicy.off();
+
     private final FormVersionStore formVersions;
     private final SessionStore sessions;
     private final ConsentStore consents;
@@ -122,10 +124,19 @@ public class SessionService {
      * @throws ConflictException the session already has a different submission
      * @throws SessionExpiredException the session ran out of time
      */
+    /** What happens to dynamic signature data (biometric); off unless the deployment switches it on. */
+    public void setDynamicsPolicy(org.example.consent.submission.SignatureDynamicsPolicy policy) {
+        this.dynamicsPolicy = policy == null ? org.example.consent.submission.SignatureDynamicsPolicy.off() : policy;
+    }
+
+    public org.example.consent.submission.SignatureDynamicsPolicy dynamicsPolicy() { return dynamicsPolicy; }
+
     public SubmissionOutcome submit(String sessionId, TabletSubmission submission) {
         if (submission == null || isBlank(submission.getIdempotencyKey())) {
             throw new IllegalArgumentException("idempotencyKey is required");
         }
+        // biometric data is thrown away unless switched on, and checked and summarised again when it is
+        dynamicsPolicy.apply(submission);
         ConsentSession session = getSession(sessionId);
 
         // A retry after a lost response: same key, same result. Checked before expiry on purpose.

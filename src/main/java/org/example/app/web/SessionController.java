@@ -42,7 +42,14 @@ public class SessionController {
         String birth = session.getPatientBirthDate() == null ? null : session.getPatientBirthDate().toString();
         return new Dtos.SessionFormDto(id, f.getTemplateKey(), f.getHeaderHtml(), f.getTitleHtml(), f.getBlocks(), rev,
                 name == null || name.isBlank() ? null : name.trim(), birth,
-                session.getGuardianCount() == null ? "PATIENT" : "GUARDIAN", session.getGuardianCount());
+                session.getGuardianCount() == null ? "PATIENT" : "GUARDIAN", session.getGuardianCount(), dynamicsConfig());
+    }
+
+    private Dtos.SignatureDynamicsConfigDto dynamicsConfig() {
+        var p = sessions.dynamicsPolicy();
+        if (!p.enabled()) return new Dtos.SignatureDynamicsConfigDto(false, p.source(), "", false, false, false, false, false, false);
+        var c = p.capture();
+        return new Dtos.SignatureDynamicsConfigDto(true, p.source(), p.notice(), c.pressure(), c.tilt(), c.twist(), c.contactSize(), c.deviceInfo(), c.coalesced());
     }
 
     /** 201 when stored, 200 when the same idempotency key was submitted before. */

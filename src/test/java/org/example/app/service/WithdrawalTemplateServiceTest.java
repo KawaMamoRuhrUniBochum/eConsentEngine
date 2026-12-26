@@ -23,6 +23,9 @@ class WithdrawalTemplateServiceTest {
     private final InMemoryWithdrawalTemplateStore store = new InMemoryWithdrawalTemplateStore();
     private final WithdrawalTemplateService service = new WithdrawalTemplateService(store, forms, Clock.fixed(Instant.parse("2026-12-21T12:00:00Z"), ZoneOffset.UTC));
 
+    /** The real MII files still carry placeholders; the check is tested in PlaceholderCheckTest. */
+    private WithdrawalTemplateService.Info put(String slot, String json) { return service.put(slot, json, "placeholders are checked in another test", "tester"); }
+
     private static String resource(String name) throws Exception {
         try (InputStream in = WithdrawalTemplateServiceTest.class.getResourceAsStream("/gics/" + name)) {
             assertNotNull(in);
@@ -50,7 +53,7 @@ class WithdrawalTemplateServiceTest {
         assertEquals(List.of("PARTIAL", "FULL"), service.list().stream().map(WithdrawalTemplateService.Info::slot).toList());
         assertFalse(service.list().get(0).uploaded());
 
-        WithdrawalTemplateService.Info p = service.put("partial", resource("teilwiderruf.json"));
+        WithdrawalTemplateService.Info p = put("partial", resource("teilwiderruf.json"));
         assertTrue(p.uploaded());
         assertEquals("MII;Teilwiderruf (kompatibel zu Patienteneinwilligung MII 1.7.2);1.1", p.templateKey());
         assertEquals(16, p.moduleCount());
@@ -59,24 +62,24 @@ class WithdrawalTemplateServiceTest {
         assertEquals(64, p.sha256().length());
         assertFalse(service.list().get(1).uploaded());
 
-        WithdrawalTemplateService.Info f = service.put("FULL", resource("vollwiderruf.json"));
+        WithdrawalTemplateService.Info f = put("FULL", resource("vollwiderruf.json"));
         assertEquals(3, f.moduleCount());
         assertEquals(1, f.withdrawalModuleCount());
         assertEquals("MII;Vollständiger Widerruf (kompatibel zu Patienteneinwilligung MII 1.7.2);1.1", service.template("FULL").orElseThrow().key());
 
-        service.put("PARTIAL", resource("vollwiderruf.json"));
+        put("PARTIAL", resource("vollwiderruf.json"));
         assertEquals(3, service.list().get(0).moduleCount(), "the new file replaced the old one");
     }
 
     @Test
     @DisplayName("bad files are refused with a reason and store nothing")
     void refusals() throws Exception {
-        FormCheckFailedException e = assertThrows(FormCheckFailedException.class, () -> service.put("PARTIAL", "not json"));
+        FormCheckFailedException e = assertThrows(FormCheckFailedException.class, () -> put("PARTIAL", "not json"));
         assertEquals("template", e.getProblems().get(0).stage());
-        assertThrows(FormCheckFailedException.class, () -> service.put("PARTIAL", ""));
-        assertThrows(FormCheckFailedException.class, () -> service.put("PARTIAL", "{\"templatesConsentTemplate\":[]}"));
-        assertThrows(FormCheckFailedException.class, () -> service.put("PARTIAL", consentTemplate("MII;P;1"))); // a consent template is not a withdrawal template
-        assertThrows(NotFoundException.class, () -> service.put("MIDDLE", resource("teilwiderruf.json")));
+        assertThrows(FormCheckFailedException.class, () -> put("PARTIAL", ""));
+        assertThrows(FormCheckFailedException.class, () -> put("PARTIAL", "{\"templatesConsentTemplate\":[]}"));
+        assertThrows(FormCheckFailedException.class, () -> put("PARTIAL", consentTemplate("MII;P;1"))); // a consent template is not a withdrawal template
+        assertThrows(NotFoundException.class, () -> put("MIDDLE", resource("teilwiderruf.json")));
         assertTrue(store.findAll().isEmpty());
     }
 
@@ -85,11 +88,11 @@ class WithdrawalTemplateServiceTest {
     void coverage() throws Exception {
         form("fv-1", FormVersionStatus.ACTIVE, "MII;BIOMAT_erheben;1.1", "MII;NichtAbgedeckt;1.0");
         form("fv-2", FormVersionStatus.RETIRED, "MII;AuchNichtAbgedeckt;1.0");
-        assertTrue(service.put("PARTIAL", resource("teilwiderruf.json")).uncovered().stream().anyMatch(u -> u.formVersionId().equals("fv-1")));
+        assertTrue(put("PARTIAL", resource("teilwiderruf.json")).uncovered().stream().anyMatch(u -> u.formVersionId().equals("fv-1")));
         WithdrawalTemplateService.Info p = service.list().get(0);
         assertEquals(1, p.uncovered().size(), "retired versions are not checked");
         assertEquals(List.of("MII;NichtAbgedeckt;1.0"), p.uncovered().get(0).policies());
-        assertEquals(List.of(), service.put("FULL", resource("vollwiderruf.json")).uncovered(), "the complete template needs no coverage");
+        assertEquals(List.of(), put("FULL", resource("vollwiderruf.json")).uncovered(), "the complete template needs no coverage");
         form("fv-1", FormVersionStatus.ACTIVE, "MII;BIOMAT_erheben;1.1");
         assertEquals(List.of(), service.list().get(0).uncovered());
     }
@@ -97,7 +100,7 @@ class WithdrawalTemplateServiceTest {
     @Test
     @DisplayName("delete removes the slot, a second delete is a 404")
     void delete() throws Exception {
-        service.put("FULL", resource("vollwiderruf.json"));
+        put("FULL", resource("vollwiderruf.json"));
         service.delete("full");
         assertTrue(service.template("FULL").isEmpty());
         assertThrows(NotFoundException.class, () -> service.delete("FULL"));

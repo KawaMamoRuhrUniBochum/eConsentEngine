@@ -42,6 +42,23 @@ econsent:
   #   alias:                              # optional, default: first key
   #   tsa-url: https://...                # optional RFC 3161 time stamp server (makes the seal PAdES-B-T)
 
+  # How a signature is written (biometric data, GDPR art. 9 when it identifies a person): OFF by default. When on, the tablet records
+  # strokes, timing and what the device reports, the server keeps only the groups switched on here, stores them with the consent, and the
+  # PDF carries a summary line and the SHA-256 of the stored strokes. The data is NOT sent to the delivery target.
+  signature:
+    dynamics:
+      enabled: false
+      source: auto            # pointer = pen tablet or finger (browser pointer events) | pad = external signature pad connected to the tablet | auto = a connected pad if there is one, otherwise pointer
+      max-points: 20000       # more points than this are not stored (the consent itself is still valid)
+      notice: "Zusätzlich zum Bild Ihrer Unterschrift werden Bewegungsdaten (Verlauf, Zeit und, falls das Gerät es liefert, Stiftdruck) gespeichert. Sie dienen dem Nachweis der Unterschrift."
+      capture:                # data minimisation: each group can be switched off, the server removes it even if a tablet sends it
+        pressure: true
+        tilt: true
+        twist: true           # rotation of the pen
+        contact-size: true    # width and height of the contact area
+        device-info: true     # user agent, platform, screen, time zone, start and end time, and for a pad: vendor, model, serial, firmware, resolution
+        coalesced: true       # all intermediate samples of a pen (higher resolution); false = one sample per screen frame
+
   # Delivery of complete consents (both signatures, PDF made) to ONE target, in the background.
   # target: none (default, nothing is sent) | fhir | gics. Every value can also be set as an environment variable,
   # e.g. ECONSENT_DELIVERY_TARGET=gics, ECONSENT_DELIVERY_GICS_BASE_URL=http://localhost:8080

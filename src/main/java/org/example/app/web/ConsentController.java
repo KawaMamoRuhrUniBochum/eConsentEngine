@@ -55,7 +55,7 @@ public class ConsentController {
         StoredConsent c = v.consent();
         SignaturePayload ps = c.getSubmission() == null ? null : c.getSubmission().getSignature();
         Dtos.SignatureDto patient = ps == null ? null
-                : new Dtos.SignatureDto(ps.getSignerName(), null, ps.getFormat(), ps.getImageBase64(), c.getSignedAt());
+                : new Dtos.SignatureDto(ps.getSignerName(), null, ps.getFormat(), ps.getImageBase64(), c.getSignedAt(), Dtos.DynamicsSummaryDto.of(ps.getDynamics()));
         Countersignature cs = c.getCountersignature();
         Dtos.SignatureDto counter = cs == null ? null
                 : new Dtos.SignatureDto(cs.getSignerName(), cs.getFunction(), cs.getFormat(),
@@ -64,7 +64,7 @@ public class ConsentController {
                 ? pdfs.revocationStatement(id).map(org.example.app.service.RevocationText.Statement::html).orElse(null) : null;
         SignaturePayload p2 = c.getSubmission() == null ? null : c.getSubmission().getSecondSignature();
         Dtos.SignatureDto second = p2 == null ? null
-                : new Dtos.SignatureDto(p2.getSignerName(), null, p2.getFormat(), p2.getImageBase64(), c.getSignedAt());
+                : new Dtos.SignatureDto(p2.getSignerName(), null, p2.getFormat(), p2.getImageBase64(), c.getSignedAt(), Dtos.DynamicsSummaryDto.of(p2.getDynamics()));
         Integer guardians = v.session() == null ? null : v.session().getGuardianCount();
         return new Dtos.ConsentDocumentDto(summary(v), c.getMessages(), c.getTextHash(), c.getNarrativeHtml(), patient, counter, revocationHtml,
                 second, guardians);

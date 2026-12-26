@@ -1,5 +1,7 @@
 package org.example.app.web;
 
+import org.example.app.auth.AuditService;
+import org.example.app.auth.CurrentUser;
 import org.example.app.service.WithdrawalTemplateService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -8,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -17,8 +20,12 @@ import java.util.List;
 @RequestMapping("/admin/gics-withdrawal-templates")
 public class WithdrawalTemplateController {
     private final WithdrawalTemplateService templates;
+    private final AuditService audit;
 
-    public WithdrawalTemplateController(WithdrawalTemplateService templates) { this.templates = templates; }
+    public WithdrawalTemplateController(WithdrawalTemplateService templates, AuditService audit) {
+        this.templates = templates;
+        this.audit = audit;
+    }
 
     @GetMapping
     public List<WithdrawalTemplateService.Info> list() { return templates.list(); }
@@ -28,8 +35,14 @@ public class WithdrawalTemplateController {
      * JSON bodies with Jackson 3, and the template parser is the one that reports a file that is not valid JSON.
      */
     @PutMapping("/{slot}")
-    public WithdrawalTemplateService.Info put(@PathVariable("slot") String slot, @RequestBody String file) {
-        return templates.put(slot, file);
+    public WithdrawalTemplateService.Info put(@PathVariable("slot") String slot, @RequestBody String file,
+                                              @RequestParam(value = "placeholderReason", required = false) String placeholderReason) {
+        WithdrawalTemplateService.Info info = templates.put(slot, file, placeholderReason, CurrentUser.name());
+        if (info.placeholderConfirmation() != null) {
+            audit.logCurrent("withdrawal.placeholders.confirmed", "withdrawal-template", info.slot(),
+                    info.placeholderConfirmation().count() + " placeholder(s) accepted: " + info.placeholderConfirmation().reason());
+        }
+        return info;
     }
 
     @DeleteMapping("/{slot}")

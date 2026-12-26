@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 public class JdbcWithdrawalTemplateStore implements WithdrawalTemplateStore {
-    static final String SQL_UPSERT = "INSERT INTO gics_withdrawal_template (slot, template_key, json, sha256, uploaded_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (slot) DO UPDATE SET template_key = EXCLUDED.template_key, json = EXCLUDED.json, sha256 = EXCLUDED.sha256, uploaded_at = EXCLUDED.uploaded_at";
+    static final String SQL_UPSERT = "INSERT INTO gics_withdrawal_template (slot, template_key, json, sha256, uploaded_at, placeholder_confirmation) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (slot) DO UPDATE SET template_key = EXCLUDED.template_key, json = EXCLUDED.json, sha256 = EXCLUDED.sha256, uploaded_at = EXCLUDED.uploaded_at, placeholder_confirmation = EXCLUDED.placeholder_confirmation";
     static final String SQL_FIND = "SELECT * FROM gics_withdrawal_template WHERE slot = ?";
     static final String SQL_ALL = "SELECT * FROM gics_withdrawal_template ORDER BY slot";
     static final String SQL_DELETE = "DELETE FROM gics_withdrawal_template WHERE slot = ?";
@@ -23,6 +23,7 @@ public class JdbcWithdrawalTemplateStore implements WithdrawalTemplateStore {
             ps.setString(3, t.json());
             ps.setString(4, t.sha256());
             Db.setTs(ps, 5, t.uploadedAt());
+            ps.setString(6, PlaceholderJson.write(t.confirmation()));
         });
     }
 
@@ -31,6 +32,7 @@ public class JdbcWithdrawalTemplateStore implements WithdrawalTemplateStore {
     @Override public boolean delete(String slot) { return db.update(SQL_DELETE, ps -> ps.setString(1, slot)) > 0; }
 
     private Stored map(java.sql.ResultSet rs) throws java.sql.SQLException {
-        return new Stored(rs.getString("slot"), rs.getString("template_key"), rs.getString("json"), rs.getString("sha256"), Db.instant(rs, "uploaded_at"));
+        return new Stored(rs.getString("slot"), rs.getString("template_key"), rs.getString("json"), rs.getString("sha256"), Db.instant(rs, "uploaded_at"),
+                PlaceholderJson.read(rs.getString("placeholder_confirmation")));
     }
 }

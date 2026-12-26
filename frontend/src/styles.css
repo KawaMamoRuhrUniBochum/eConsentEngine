@@ -204,3 +204,12 @@ fieldset.roles legend { font-weight: 700; padding: 0 6px; }
 fieldset.roles .check { display: flex; }
 
 .identity { font-size: 1.6rem; margin: 18px 0; }
+
+.sigpad-dyn { margin-top: 0.4rem; }
+.sigpad-dyn p { margin: 0.15rem 0; font-size: 0.85rem; }
+.sigdyn { margin-top: 0.4rem; font-size: 0.85rem; }
+.sigdyn summary { cursor: pointer; }
+.sigdyn dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 0.8rem; margin: 0.4rem 0 0; }
+.sigdyn dt { color: #555; }
+.sigdyn dd { margin: 0; overflow-wrap: anywhere; }
+.sigdyn .mono { font-family: ui-monospace, monospace; font-size: 0.75rem; }

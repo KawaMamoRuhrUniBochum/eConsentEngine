@@ -129,7 +129,7 @@ public class PdfBoxConsentRenderer implements ConsentPdfRenderer {
                 m.answers().stream().map(a -> new PdfDocumentModel.AnswerLine(f.clean(a.label()), f.clean(a.answer()))).toList(),
                 m.signatures().stream().map(s -> new PdfDocumentModel.SignatureSection(f.clean(s.role()), f.clean(s.name()),
                         f.clean(s.function()), f.clean(s.signedAt()), s.png(), f.clean(s.note()))).toList(),
-                f.clean(m.footer()), m.createdAt());
+                f.clean(m.footer()), m.createdAt(), m.metadata() == null ? java.util.Map.of() : m.metadata());
     }
 
     private static void addPdfAParts(PDDocument doc, PdfDocumentModel m) throws IOException {
@@ -143,6 +143,7 @@ public class PdfBoxConsentRenderer implements ConsentPdfRenderer {
         info.setCreator("eConsent engine");
         info.setCreationDate(cal);
         info.setModificationDate(cal);
+        if (m.metadata() != null) m.metadata().forEach((k, v) -> { if (k != null && k.matches("[A-Za-z0-9_]{1,60}") && v != null) info.setCustomMetadataValue(k, v); });
 
         doc.getDocumentCatalog().setLanguage("de-DE");
         doc.getDocument().setVersion(1.7f);

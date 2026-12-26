@@ -32,7 +32,8 @@ public class WithdrawalTemplateService {
     public record Uncovered(String formVersionId, String templateKey, List<String> policies) { }
 
     public record Info(String slot, boolean uploaded, String templateKey, int moduleCount, int withdrawalModuleCount, String sha256,
-                       Instant uploadedAt, List<Uncovered> uncovered) { }
+                       Instant uploadedAt, List<Uncovered> uncovered, List<PlaceholderScanner.Finding> placeholders,
+                       org.example.app.domain.PlaceholderConfirmation placeholderConfirmation) { }
 
     private final WithdrawalTemplateStore store;
     private final FormVersionStore forms;
@@ -45,7 +46,13 @@ public class WithdrawalTemplateService {
     }
 
     /** Checks and stores the file in the slot, replacing the earlier one. Nothing is stored when the check fails. */
-    public Info put(String slot, String json) {
+    public Info put(String slot, String json) { return put(slot, json, null, null); }
+
+    /**
+     * Same, with the confirmation for leftover placeholders in the text (red placeholders, "falls zutreffend" ...): without a reason
+     * (at least 10 characters) the file is refused while the scanner finds any.
+     */
+    public Info put(String slot, String json, String placeholderReason, String actor) {
         String s = slotOf(slot);
         if (json == null || json.isBlank()) throw new FormCheckFailedException(List.of(new CheckProblem("template", "The file is empty")));
         if (json.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw new FormCheckFailedException(List.of(new CheckProblem("template", "The file is larger than 2 MB")));
@@ -57,7 +64,11 @@ public class WithdrawalTemplateService {
         }
         if (t.modules().stream().noneMatch(m -> !m.policies().isEmpty()))
             throw new FormCheckFailedException(List.of(new CheckProblem("template", "No module of the withdrawal template has a policy, so it could not withdraw anything")));
-        store.save(new WithdrawalTemplateStore.Stored(s, t.key(), json, sha256(json), clock.instant()));
+        List<PlaceholderScanner.Finding> leftovers = PlaceholderScanner.scan(json, null);
+        PlaceholderScanner.require(leftovers, "the withdrawal template", placeholderReason);
+        org.example.app.domain.PlaceholderConfirmation conf = leftovers.isEmpty() ? null : new org.example.app.domain.PlaceholderConfirmation(
+                placeholderReason.trim(), actor == null || actor.isBlank() ? "unknown" : actor, clock.instant(), leftovers.size());
+        store.save(new WithdrawalTemplateStore.Stored(s, t.key(), json, sha256(json), clock.instant(), conf));
         return info(s);
     }
 
@@ -74,11 +85,11 @@ public class WithdrawalTemplateService {
 
     private Info info(String slot) {
         Optional<WithdrawalTemplateStore.Stored> st = store.find(slot);
-        if (st.isEmpty()) return new Info(slot, false, null, 0, 0, null, null, List.of());
+        if (st.isEmpty()) return new Info(slot, false, null, 0, 0, null, null, List.of(), List.of(), null);
         WithdrawalTemplate t = WithdrawalTemplate.parse(st.get().json(), slot);
         int withPolicies = (int) t.modules().stream().filter(m -> !m.policies().isEmpty()).count();
         return new Info(slot, true, t.key(), t.modules().size(), withPolicies, st.get().sha256(), st.get().uploadedAt(),
-                "PARTIAL".equals(slot) ? uncovered(t) : List.of());
+                "PARTIAL".equals(slot) ? uncovered(t) : List.of(), PlaceholderScanner.scan(st.get().json(), null), st.get().confirmation());
     }
 
     private List<Uncovered> uncovered(WithdrawalTemplate t) {

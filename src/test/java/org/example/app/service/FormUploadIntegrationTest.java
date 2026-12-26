@@ -49,8 +49,9 @@ class FormUploadIntegrationTest {
     })
     @DisplayName("bundled template and profile pass the dry run and become ACTIVE")
     void bundledPairsAreAccepted(String template, String profile) throws IOException {
-        UploadResult r = service.upload(resource(template), resource(profile), null);
+        UploadResult r = service.upload(resource(template), resource(profile), null, "Bundled MII template as published", "test");
         assertTrue(r.version().isActive());
+        assertNotNull(r.version().getPlaceholderConfirmation(), "the official text has placeholders, so the reason is stored");
         assertEquals(2, r.dryRuns().size());
         assertTrue(r.questions() > 0);
         assertEquals(1, versions.listActive().size());
